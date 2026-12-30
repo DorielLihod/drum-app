@@ -225,7 +225,7 @@ export function detectTempo(envelope: Float32Array): TempoResult {
   const alternation = (at(beat) + at(3 * beat)) / (at(2 * beat) + at(4 * beat) || 1);
   if (bpm >= 125 && alternation < 0.3) bpm /= 2;
   // ולהפך: אם גם חצאי הפעמות זהות בעוצמתן ואין שום דבר ביניהן, הן הפעמות עצמן
-  else if (bpm <= 100 && Math.abs(at(beat / 2) / at(beat) - 1) < 0.15 && at(beat / 4) < 0.15) bpm *= 2;
+  else if (bpm < 90 && Math.abs(at(beat / 2) / at(beat) - 1) < 0.15 && at(beat / 4) < 0.15) bpm *= 2;
 
   bpm = refine(env, bpm);
   const beats = trackBeats(envelope, bpm);
