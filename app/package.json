@@ -8,6 +8,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "node tests/e2e.mjs",
+    "single": "node scripts/single.mjs",
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {

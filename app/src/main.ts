@@ -8,6 +8,13 @@ import { ScreenLock } from './ui/wake-lock';
 import { Waveform } from './ui/waveform';
 import { ProcessingError, separateSong } from './workers/client';
 
+declare global {
+  interface Window { appStarted?: boolean; appProblem(text: string): void }
+}
+window.appStarted = true;
+if (!window.isSecureContext || !('AudioWorkletNode' in window)) {
+  window.appProblem('הדפדפן הזה לא תומך בניגון שהאפליקציה צריכה. כדאי לפתוח אותה ב-Chrome מעודכן, בכתובת שמתחילה ב-https.');
+}
 registerSW({ immediate: true });
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -126,11 +133,15 @@ function closeSong(): void {
   $('empty').hidden = false;
 }
 
-for (const b of document.querySelectorAll('[data-pick]')) b.addEventListener('click', () => input('file').click());
-input('file').addEventListener('change', async () => {
-  const file = input('file').files?.[0];
-  input('file').value = '';
-  if (!file) return;
+for (const picker of document.querySelectorAll<HTMLInputElement>('.pick-file input')) {
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    picker.value = '';
+    if (file) void loadFile(file);
+  });
+}
+
+async function loadFile(file: File): Promise<void> {
   $('toast').hidden = true;
   $<HTMLDialogElement>('library').close();
   player.pause();
@@ -145,7 +156,7 @@ input('file').addEventListener('change', async () => {
   } finally {
     busy(null);
   }
-});
+}
 
 // ---------- תופים ----------
 

@@ -30,6 +30,12 @@ header { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .btn.big { min-height: 76px; font-size: 22px; width: 100%; }
 :focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
 
+/* שדה הקובץ עצמו מכסה את הכפתור, כך שהנגיעה פותחת את הבורר ישירות בלי תלות בקוד */
+.pick-file { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.pick-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.pick-file input::file-selector-button { width: 100%; height: 100%; }
+.pick-file:focus-within { outline: 3px solid var(--brass); outline-offset: 2px; }
+
 #empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center; max-width: 420px; margin: 0 auto; }
 #empty > p:first-of-type { font-size: 22px; }
 

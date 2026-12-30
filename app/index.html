@@ -11,7 +11,24 @@
   <link rel="stylesheet" href="/src/ui/style.css" />
 </head>
 <body>
-  <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden />
+  <p id="not-loaded" role="alert" hidden style="padding:16px;border-radius:12px;background:#f2b544;color:#101214;font:600 18px/1.5 system-ui,sans-serif"></p>
+  <script>
+    // סקריפט רגיל, שרץ גם כשקובצי האפליקציה עצמם לא נטענו. בלעדיו הכפתורים פשוט לא מגיבים.
+    window.appProblem = function (text) {
+      var p = document.getElementById('not-loaded');
+      p.textContent = text;
+      p.hidden = false;
+    };
+    if (location.protocol !== 'https:' && location.protocol !== 'http:') {
+      appProblem('האפליקציה לא יכולה לעבוד מתוך קובץ שנפתח בטלפון. צריך לפתוח אותה מכתובת אינטרנט שמתחילה ב-https.');
+    } else {
+      addEventListener('load', function () {
+        setTimeout(function () {
+          if (!window.appStarted) appProblem('האפליקציה לא נטענה. כדאי לרענן את הדף, ואם זה לא עוזר לפתוח אותו ב-Chrome.');
+        }, 3000);
+      });
+    }
+  </script>
 
   <header>
     <h1 id="title">מתופפים</h1>
@@ -21,7 +38,7 @@
   <main id="empty">
     <img src="./icon.svg" alt="" width="120" height="120" />
     <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
-    <button class="btn primary big" data-pick>טעינת שיר</button>
+    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a" aria-label="טעינת שיר" /></label>
     <p class="note">MP3, WAV או M4A. הקובץ נשאר בטלפון ולא נשלח לשום מקום.</p>
   </main>
 
@@ -71,7 +88,7 @@
 
   <dialog id="library" aria-labelledby="library-title">
     <div class="row"><h2 id="library-title">שירים</h2><button class="btn" data-close>סגירה</button></div>
-    <button class="btn primary big" data-pick>טעינת שיר</button>
+    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a" aria-label="טעינת שיר" /></label>
     <ul id="songs"></ul>
   </dialog>
 

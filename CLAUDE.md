@@ -17,7 +17,7 @@ PWA בעברית לתרגול תופים: טעינת שיר, BPM, הנמכת ה�
 - לפני הוספת ספרייה: רישיון, תחזוקה, תמיכה ב-Safari וב-Chrome בטלפון.
 
 ## פקודות (מתוך `app/`)
-`npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run e2e` (אחרי build) · `npm run icons`
+`npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run e2e` (אחרי build) · `npm run icons` · `npm run single` (קובץ HTML אחד לאירוח זמני)
 
 ## מבנה
 - `app/src/audio/`: ייבוא, `player-core.ts` (לב הנגן, בלי תלות בדפדפן), `player-worklet.ts`, `player.ts` (צד הממשק)

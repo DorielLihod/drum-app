@@ -1,13 +1,14 @@
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // נתיבים יחסיים, כדי שהאפליקציה תעבוד גם בתת-תיקייה של GitHub Pages
   base: './',
   worker: { format: 'es' },
   test: { include: ['tests/**/*.test.ts'] },
   plugins: [
     VitePWA({
+      disable: mode === 'single', // בקובץ יחיד אין service worker
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       workbox: { globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'] },
@@ -31,4 +32,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

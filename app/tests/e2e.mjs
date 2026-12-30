@@ -73,7 +73,7 @@ await page.addInitScript(() => {
 const text = (s) => page.locator(s).textContent();
 const seconds = async () => { const [m, s] = (await text('#now')).split(':').map(Number); return m * 60 + s; };
 const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
-const load = async (f) => { await page.setInputFiles('#file', f); await page.waitForTimeout(100); await page.waitForSelector('#busy', { state: 'hidden', timeout: 60000 }); };
+const load = async (f) => { await page.setInputFiles('#empty .pick-file input', f); await page.waitForTimeout(100); await page.waitForSelector('#busy', { state: 'hidden', timeout: 60000 }); };
 const separated = () => page.waitForFunction(() => !document.getElementById('drums').disabled, null, { timeout: 120000 });
 const setDrums = (v) => page.locator('#drums').evaluate((e, x) => { e.value = x; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }, String(v));
 const step = (s) => console.log('✓', s);
@@ -81,6 +81,19 @@ const step = (s) => console.log('✓', s);
 try {
   await page.goto(url);
   await shot('empty');
+  const opens = async (button) => {
+    const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
+    await page.tap(button);
+    return chooser;
+  };
+  await opens('#empty .pick-file');
+  assert.equal(await page.locator('#not-loaded').isVisible(), false);
+  const local = await ctx.newPage();
+  await local.goto(new URL('../dist/index.html', import.meta.url).href);
+  assert.match(await local.locator('#not-loaded').innerText(), /https/);
+  await local.close();
+  step('נגיעה בכפתור פותחת את בורר הקבצים, ופתיחה כקובץ מקומי מציגה הסבר');
+
   for (const bad of ['bad', 'text']) {
     await load(files[bad]);
     assert.match(await text('#toast-text'), /אי אפשר לפתוח את הקובץ/);
@@ -174,6 +187,7 @@ try {
   await page.click('#open-library');
   await page.waitForSelector('#library[open]');
   assert.equal(await page.locator('#songs li').count(), 3);
+  await opens('#library .pick-file');
   await shot('library');
   await page.locator('#songs li.current .btn').click();
   await page.locator('#songs li.current .btn').click();

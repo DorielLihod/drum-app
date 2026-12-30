@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dev-dist/
+dist-single/
 .venv/
 __pycache__/
 *.log
