@@ -24,3 +24,5 @@ models/
 *.onnx
 *.ckpt
 *.safetensors
+separator/models/
+.pytest_cache/
