@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#101214" />
+  <meta name="color-scheme" content="dark" />
+  <title>מתופפים</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="stylesheet" href="/src/ui/style.css" />
+</head>
+<body>
+  <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden />
+
+  <header>
+    <h1 id="title">מתופפים</h1>
+    <button id="open-library" class="btn" hidden>שירים</button>
+  </header>
+
+  <main id="empty">
+    <img src="./icon.svg" alt="" width="120" height="120" />
+    <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
+    <button class="btn primary big" data-pick>טעינת שיר</button>
+    <p class="note">MP3, WAV או M4A. הקובץ נשאר בטלפון ולא נשלח לשום מקום.</p>
+  </main>
+
+  <main id="player" hidden>
+    <section id="tempo-box" aria-label="קצב">
+      <button id="open-tempo" aria-label="תיקון הקצב">
+        <span id="bpm" dir="ltr">–</span>
+        <span class="unit">BPM</span>
+      </button>
+      <p id="confidence" hidden>הזיהוי לא בטוח. כדאי לבדוק</p>
+    </section>
+
+    <section id="wave-box">
+      <canvas id="wave" tabindex="0" role="slider" aria-label="מיקום בשיר" aria-valuemin="0" aria-valuemax="100"></canvas>
+      <div class="times" dir="ltr"><span id="now">0:00</span><span id="total">0:00</span></div>
+    </section>
+
+    <section id="drums-box">
+      <div class="row">
+        <label for="drums">תופים</label>
+        <output id="drums-value" dir="ltr">100%</output>
+      </div>
+      <div class="fader" dir="ltr">
+        <input id="drums" type="range" min="0" max="100" value="100" />
+        <div id="separating" dir="rtl" hidden>
+          <span id="separating-text"></span>
+          <button id="retry" class="btn" hidden>ניסיון נוסף</button>
+        </div>
+      </div>
+      <button id="mute" class="btn" aria-pressed="false">השתקת תופים</button>
+      <p class="note">הנמכה משמעותית, לא הסרה מושלמת. שאריות של תופים יישארו.</p>
+    </section>
+
+    <section id="transport" dir="ltr">
+      <button id="back" class="btn" aria-label="10 שניות אחורה">−10</button>
+      <button id="play" class="btn primary" aria-label="ניגון">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M7 4v16l13-8z" /></svg>
+      </button>
+      <button id="forward" class="btn" aria-label="10 שניות קדימה">+10</button>
+    </section>
+
+    <section id="master-box">
+      <label for="master">עוצמה כללית</label>
+      <input id="master" type="range" min="0" max="100" value="100" dir="ltr" />
+    </section>
+  </main>
+
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="row"><h2 id="library-title">שירים</h2><button class="btn" data-close>סגירה</button></div>
+    <button class="btn primary big" data-pick>טעינת שיר</button>
+    <ul id="songs"></ul>
+  </dialog>
+
+  <dialog id="tempo" aria-labelledby="tempo-title">
+    <div class="row"><h2 id="tempo-title">תיקון הקצב</h2><button class="btn" data-close>סגירה</button></div>
+    <div class="bpm-edit" dir="ltr">
+      <button id="bpm-down" class="btn" aria-label="הורדת BPM ב-1">−</button>
+      <input id="bpm-input" type="number" inputmode="decimal" min="40" max="260" step="0.1" aria-label="BPM" />
+      <button id="bpm-up" class="btn" aria-label="העלאת BPM ב-1">+</button>
+    </div>
+    <div class="pair" dir="ltr"><button id="half" class="btn">÷2</button><button id="double" class="btn">×2</button></div>
+    <button id="tap" class="btn big">הקישו כאן בקצב</button>
+    <button id="auto" class="btn"></button>
+    <label for="latency">השהיית הבהוב הפעמה: <span id="latency-value" dir="ltr"></span></label>
+    <input id="latency" type="range" min="0" max="600" step="10" dir="ltr" />
+    <p class="note">בבלוטוס הצליל מגיע באיחור. מנגנים שיר ומזיזים עד שההבהוב של ה-BPM נופל על מה ששומעים. זה לא משנה את הצליל.</p>
+  </dialog>
+
+  <div id="busy" role="status" hidden><div class="spinner"></div><span id="busy-text"></span></div>
+  <div id="toast" role="alert" hidden><span id="toast-text"></span><button class="btn" id="toast-close">הבנתי</button></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

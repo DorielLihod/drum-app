@@ -1,0 +1,198 @@
+// בדיקה מקצה לקצה בדפדפן, על ה-build. מריצים אחרי: npm run build
+// דורש ffmpeg ו-Google Chrome (ל-Chromium רגיל אין מפענח M4A). השירים נוצרים כאן ולא נשמרים ב-git.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const dir = mkdtempSync(join(tmpdir(), 'drum-app-'));
+const shots = process.env.SHOTS;
+const SECONDS = Number(process.env.SONG_SECONDS ?? 60);
+
+function wav(path, bpm, seconds) {
+  const rate = 44100;
+  const n = rate * seconds;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  const beat = (60 / bpm) * rate;
+  for (let i = 0; i < n; i++) {
+    const t = (i % beat) / rate;
+    const snare = Math.floor(i / beat) % 2;
+    const drum = snare ? 0.5 * Math.exp(-t * 30) * (Math.random() * 2 - 1) : 0.7 * Math.exp(-t * 25) * Math.sin(2 * Math.PI * 55 * t);
+    const s = (0.5 + 0.5 * Math.sin(i / rate / 5)) * 0.15;
+    const chord = s * (Math.sin((2 * Math.PI * 220 * i) / rate) + Math.sin((2 * Math.PI * 330 * i) / rate));
+    b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, drum + chord)) * 32000), 44 + i * 2);
+  }
+  writeFileSync(path, b);
+}
+
+const files = {
+  wav: join(dir, 'שיר בדיקה (גרסה 2) & עוד!.wav'),
+  mp3: join(dir, "אני ואתה #1 'חי' 100%.mp3"),
+  m4a: join(dir, 'song.m4a'),
+  bad: join(dir, 'פגום.mp3'),
+  text: join(dir, 'רשימה.txt'),
+};
+wav(files.wav, 120, SECONDS);
+wav(join(dir, 'b.wav'), 90, 20);
+for (const k of ['mp3', 'm4a']) execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, 'b.wav'), files[k]]);
+writeFileSync(files.bad, Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7) % 251)));
+writeFileSync(files.text, 'לא שיר');
+
+const server = await preview({ preview: { port: 4199 } });
+const url = server.resolvedUrls.local[0];
+const browser = await chromium.launch({ channel: 'chrome', env: { ...process.env, LC_ALL: 'C.UTF-8' }, args: ['--autoplay-policy=user-gesture-required'] });
+const ctx = await browser.newContext({ viewport: { width: 393, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: 'he-IL' });
+const page = await ctx.newPage();
+const errors = [];
+page.on('console', (m) => { if (process.env.DEBUG) console.log('  [page]', m.text()); });
+page.on('pageerror', (e) => errors.push(String(e)));
+// מאזינים לפלט האמיתי של הנגן
+await page.addInitScript(() => {
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (to instanceof AudioDestinationNode && !window.__out) {
+      window.__out = this.context.createAnalyser();
+      window.__out.fftSize = 32768;
+      connect.call(this, window.__out);
+    }
+    return connect.call(this, to, ...rest);
+  };
+  window.rms = () => {
+    const x = new Float32Array(32768);
+    window.__out.getFloatTimeDomainData(x);
+    return Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
+  };
+});
+
+const text = (s) => page.locator(s).textContent();
+const seconds = async () => { const [m, s] = (await text('#now')).split(':').map(Number); return m * 60 + s; };
+const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
+const load = async (f) => { await page.setInputFiles('#file', f); await page.waitForTimeout(100); await page.waitForSelector('#busy', { state: 'hidden', timeout: 60000 }); };
+const separated = () => page.waitForFunction(() => !document.getElementById('drums').disabled, null, { timeout: 120000 });
+const setDrums = (v) => page.locator('#drums').evaluate((e, x) => { e.value = x; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }, String(v));
+const step = (s) => console.log('✓', s);
+
+try {
+  await page.goto(url);
+  await shot('empty');
+  for (const bad of ['bad', 'text']) {
+    await load(files[bad]);
+    assert.match(await text('#toast-text'), /אי אפשר לפתוח את הקובץ/);
+  }
+  step('קובץ פגום וקובץ שאינו שיר מציגים שגיאה ברורה');
+  await shot('error');
+
+  let t = Date.now();
+  await load(files.wav);
+  console.log(`  ייבוא ${SECONDS} שניות: ${Date.now() - t}ms`);
+  assert.equal(await text('#title'), 'שיר בדיקה (גרסה 2) & עוד!');
+  assert.equal(await text('#bpm'), '120');
+  assert.equal(await page.locator('#toast').isVisible(), false);
+  t = Date.now();
+  await page.click('#play'); // הניגון זמין עוד לפני שההפרדה מסתיימת
+  await shot('separating');
+  await separated();
+  console.log(`  הפרדה: ${Date.now() - t}ms`);
+  await page.waitForTimeout(1500);
+  assert.ok((await seconds()) >= 1, 'המיקום לא מתקדם');
+  const box = await page.locator('#wave').boundingBox();
+  // מודדים תמיד באותו מקום בשיר, כדי להשוות את אותו הקטע
+  const measure = async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(1200);
+    return page.evaluate(() => window.rms());
+  };
+  const full = await measure();
+  assert.ok(full > 0.01, 'אין צליל');
+  step('WAV בשם עברי: BPM, ניגון, הפרדה והחלפה תוך כדי ניגון');
+  await shot('playing');
+
+  await page.click('#mute');
+  const quiet = await measure();
+  console.log(`  עוצמת הפלט: ${full.toFixed(3)} → ${quiet.toFixed(3)} אחרי השתקת תופים`);
+  assert.ok(quiet < full * 0.9);
+  await page.click('#mute');
+  await setDrums(30);
+  assert.equal(await text('#drums-value'), '30%');
+  step('סליידר והשתקה');
+
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(300);
+  assert.ok(Math.abs((await seconds()) - SECONDS / 2) <= 2);
+  await page.click('#forward');
+  await page.waitForTimeout(200);
+  assert.ok(Math.abs((await seconds()) - SECONDS / 2 - 10) <= 2);
+  await page.click('#play');
+  await page.waitForTimeout(100);
+  const at = await seconds();
+  await page.waitForTimeout(1100);
+  assert.equal(await seconds(), at);
+  step('מעבר בשיר ועצירה');
+
+  await page.click('#open-tempo');
+  await shot('tempo');
+  await page.click('#double');
+  assert.equal(await page.inputValue('#bpm-input'), '240');
+  await page.click('#half');
+  await page.click('#half');
+  assert.equal(await page.inputValue('#bpm-input'), '60');
+  for (let i = 0; i < 6; i++) { await page.locator('#tap').dispatchEvent('pointerdown'); await page.waitForTimeout(400); }
+  const tapped = Number(await page.inputValue('#bpm-input'));
+  assert.ok(tapped > 125 && tapped < 155, `tap ${tapped}`);
+  await page.fill('#bpm-input', '97.5');
+  await page.locator('#bpm-input').blur();
+  await page.click('#tempo [data-close]');
+  assert.equal(await text('#bpm'), '98');
+  step('כפל, חצי, הקשה ותיקון ידני');
+
+  await page.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready);
+  await page.reload();
+  await ctx.setOffline(true);
+  await page.reload();
+  await separated();
+  assert.equal(await text('#bpm'), '98');
+  assert.equal(await text('#drums-value'), '30%');
+  await page.click('#play');
+  await page.waitForTimeout(1500);
+  assert.ok((await page.evaluate(() => window.rms())) > 0.005);
+  await page.click('#play');
+  step('אחרי סגירה ובלי אינטרנט: השיר, ה-BPM והסליידר נשמרו והניגון עובד');
+
+  for (const k of ['mp3', 'm4a']) {
+    await load(files[k]);
+    assert.equal(await text('#bpm'), '90');
+    await separated();
+  }
+  step('MP3 ו-M4A');
+
+  await page.click('#open-library');
+  await page.waitForSelector('#library[open]');
+  assert.equal(await page.locator('#songs li').count(), 3);
+  await shot('library');
+  await page.locator('#songs li.current .btn').click();
+  await page.locator('#songs li.current .btn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#songs li').length === 2);
+  await page.locator('#songs .pick').last().click();
+  await separated();
+  step('רשימת שירים ומחיקה');
+
+  for (const [name, width, height] of [['landscape', 800, 360], ['small', 360, 600]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(200);
+    await shot(name);
+    const fit = await page.evaluate(() => ({ w: document.documentElement.scrollWidth - innerWidth, h: document.documentElement.scrollHeight - innerHeight }));
+    assert.ok(fit.w <= 0 && fit.h <= 0, `${name} גולש: ${JSON.stringify(fit)}`);
+  }
+  step('פריסה לרוחב ובמסך קטן בלי גלילה');
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+}
