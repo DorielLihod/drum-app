@@ -1,6 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { SAMPLE_RATE } from './audio/format';
-import { importSong, ImportError } from './audio/import';
+import { importSong } from './audio/import';
+import { ImportError } from './audio/package';
 import { Player } from './audio/player';
 import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Song } from './storage/db';
@@ -111,6 +112,9 @@ async function openSong(id: string): Promise<void> {
   $('empty').hidden = true;
   $('player').hidden = false;
   $('open-library').hidden = false;
+  $('quality').textContent = s.separation === 'computer'
+    ? 'הופרד במחשב באיכות גבוהה.'
+    : 'הנמכה משמעותית, לא הסרה מושלמת. שאריות של תופים יישארו.';
   $('total').textContent = clock(s.length / SAMPLE_RATE);
   wave.setPeaks(s.peaks);
   input('drums').value = String(Math.round(s.drumGain * 100));
@@ -338,7 +342,7 @@ async function renderLibrary(): Promise<void> {
     name.textContent = s.name;
     const info = document.createElement('span');
     info.className = 'note';
-    info.textContent = `${clock(s.length / SAMPLE_RATE)} · ${showBpm(s.tempo.bpm)} BPM${s.status === 'ready' ? '' : ' · עוד לא הופרד'}`;
+    info.textContent = `${clock(s.length / SAMPLE_RATE)} · ${showBpm(s.tempo.bpm)} BPM${s.separation === 'computer' ? ' · הופרד במחשב' : s.status === 'ready' ? '' : ' · עוד לא הופרד'}`;
     pick.append(name, info);
     pick.addEventListener('click', () => { $<HTMLDialogElement>('library').close(); void openSong(s.id); });
     const del = document.createElement('button');

@@ -2,10 +2,11 @@
 // דורש ffmpeg ו-Google Chrome (ל-Chromium רגיל אין מפענח M4A). השירים נוצרים כאן ולא נשמרים ב-git.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { zipSync } from 'fflate';
 import { preview } from 'vite';
 
 const dir = mkdtempSync(join(tmpdir(), 'drum-app-'));
@@ -41,6 +42,18 @@ const files = {
 wav(files.wav, 120, SECONDS);
 wav(join(dir, 'b.wav'), 90, 20);
 for (const k of ['mp3', 'm4a']) execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, 'b.wav'), files[k]]);
+// ZIP כמו של הסקריפט במחשב. אפשר לתת קובץ אמיתי במשתנה PACKAGE
+files.zip = process.env.PACKAGE ?? join(dir, 'שיר מהמחשב.zip');
+if (!process.env.PACKAGE) {
+  for (const [stem, volume] of [['drums', 0.7], ['rest', 0.3]]) {
+    execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, 'b.wav'), '-af', `volume=${volume}`, '-ac', '2', '-sample_fmt', 's16', join(dir, `${stem}.flac`)]);
+  }
+  const beats = Array.from({ length: 30 }, (_, i) => (i * 60) / 90);
+  const info = { formatVersion: 1, name: 'שיר מהמחשב', length: 20 * 44100, sampleRate: 44100, bpm: 90, confidence: 1, beats, stems: { drums: 'drums.flac', rest: 'rest.flac' } };
+  writeFileSync(files.zip, zipSync({ 'song.json': Buffer.from(JSON.stringify(info)), 'drums.flac': readFileSync(join(dir, 'drums.flac')), 'rest.flac': readFileSync(join(dir, 'rest.flac')) }));
+}
+files.badZip = join(dir, 'חסר.zip');
+writeFileSync(files.badZip, zipSync({ 'a.txt': Buffer.from('x') }));
 writeFileSync(files.bad, Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7) % 251)));
 writeFileSync(files.text, 'לא שיר');
 
@@ -210,14 +223,28 @@ try {
   }
   step('MP3 ו-M4A');
 
+  await load(files.badZip);
+  assert.match(await text('#toast-text'), /song\.json/);
+  t = Date.now();
+  await load(files.zip);
+  console.log(`  ייבוא ZIP: ${Date.now() - t}ms, ${await text('#title')}, ${await text('#bpm')} BPM`);
+  assert.equal(await page.locator('#drums').isDisabled(), false, 'שיר מהמחשב צריך להיות מוכן מיד');
+  assert.match(await text('#quality'), /במחשב/);
+  await page.click('#play');
+  await page.waitForTimeout(1200);
+  assert.ok((await page.evaluate(() => window.rms())) > 0.005);
+  await shot('package');
+  await page.click('#play');
+  step('ZIP מהמחשב: מוכן מיד ומתנגן, ו-ZIP שגוי מציג שגיאה');
+
   await page.click('#open-library');
   await page.waitForSelector('#library[open]');
-  assert.equal(await page.locator('#songs li').count(), 3);
+  assert.equal(await page.locator('#songs li').count(), 4);
   await opens('#library .pick-file');
   await shot('library');
   await page.locator('#songs li.current .btn').click();
   await page.locator('#songs li.current .btn').click();
-  await page.waitForFunction(() => document.querySelectorAll('#songs li').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('#songs li').length === 3);
   await page.locator('#songs .pick').last().click();
   await separated();
   step('רשימת שירים ומחיקה');

@@ -38,8 +38,8 @@
   <main id="empty">
     <img src="./icon.svg" alt="" width="120" height="120" />
     <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
-    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a" aria-label="טעינת שיר" /></label>
-    <p class="note">MP3, WAV או M4A. הקובץ נשאר בטלפון ולא נשלח לשום מקום.</p>
+    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
+    <p class="note">MP3, WAV או M4A, או ZIP שהוכן במחשב. הקובץ נשאר בטלפון ולא נשלח לשום מקום.</p>
   </main>
 
   <main id="player" hidden>
@@ -72,7 +72,7 @@
         <button id="mute" class="btn" aria-pressed="false">השתקת תופים</button>
         <button id="metronome" class="btn" aria-pressed="false">מטרונום</button>
       </div>
-      <p class="note">הנמכה משמעותית, לא הסרה מושלמת. שאריות של תופים יישארו.</p>
+      <p id="quality" class="note"></p>
     </section>
 
     <section id="transport" dir="ltr">
@@ -93,7 +93,7 @@
 
   <dialog id="library" aria-labelledby="library-title">
     <div class="row"><h2 id="library-title">שירים</h2><button class="btn" data-close>סגירה</button></div>
-    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a" aria-label="טעינת שיר" /></label>
+    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
     <ul id="songs"></ul>
   </dialog>
 

@@ -17,6 +17,8 @@ export interface Song {
   createdAt: number;
   /** pending: נשמר רק המקור (mix). ready: נשמרו drums ו-rest */
   status: 'pending' | 'ready';
+  /** איפה השיר הופרד: בטלפון (HPSS) או במחשב (AI) */
+  separation: 'phone' | 'computer';
   tempo: SongTempo;
   envelope: Float32Array<ArrayBuffer>;
   peaks: Uint8Array<ArrayBuffer>;
@@ -100,9 +102,9 @@ export const getSetting = async (key: string, fallback: number): Promise<number>
   (await (await open()).get('settings', key)) ?? fallback;
 export const setSetting = async (key: string, value: number): Promise<void> => { await (await open()).put('settings', value, key); };
 
-/** בזמן הפרדה שמורים יחד המקור ושני הערוצים, 4 בתים לדגימה כל אחד. */
-export async function hasRoomFor(length: number): Promise<boolean> {
+/** כל ערוץ תופס 4 בתים לדגימה. בזמן הפרדה בטלפון שמורים יחד המקור ושני הערוצים. */
+export async function hasRoomFor(length: number, stems: number): Promise<boolean> {
   const est = await navigator.storage?.estimate?.();
   if (!est?.quota) return true;
-  return est.quota - (est.usage ?? 0) > length * 4 * 3;
+  return est.quota - (est.usage ?? 0) > length * 4 * stems;
 }
