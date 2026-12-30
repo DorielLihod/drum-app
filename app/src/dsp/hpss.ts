@@ -10,8 +10,8 @@ const HOP = N / 4;
 const BINS = N / 2 + 1;
 const TIME_MEDIAN = 31; // ~360ms
 const FREQ_MEDIAN = 31; // ~670Hz
-// מעל 1 מנמיך יותר את התופים, במחיר פגיעה קלה בשאר השיר
-const DRUM_BIAS = 2;
+// מעל 1 מנמיך יותר את התופים ופוגע יותר בשאר השיר. ב-2 השיר נפגע מדי בשירים אמיתיים
+const DRUM_BIAS = 1;
 const BLOCK = 256;
 const CTX = TIME_MEDIAN >> 1;
 const FRAMES = BLOCK + 2 * CTX;

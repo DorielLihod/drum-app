@@ -17,6 +17,13 @@ export interface TempoResult {
   beats: number[];
 }
 
+/**
+ * משקל החזרתיות במרחק של כך וכך פעמות. תיבה שלמה (4) ושתי תיבות (8) הן הסימן
+ * החזק ביותר, והן מונעות בלבול עם קצב של 4/3 שנפוץ בגרוב עם סינקופות.
+ * כויל על הקלטות של מתופפים מתוך Groove MIDI Dataset.
+ */
+const METRE: [beats: number, weight: number][] = [[0.25, 0.3], [0.5, 0.5], [1, 1], [2, 1], [4, 1.5], [8, 1]];
+
 export const LOW_CONFIDENCE = 0.5;
 
 /** עוצמת ההתקפות לאורך הזמן: כמה אנרגיה חדשה הופיעה בכל פריים. */
@@ -114,11 +121,60 @@ export function trackBeats(envelope: Float32Array, bpm: number): number[] {
     const shift = b >= a && b >= c && den < 0 ? (0.5 * (a - c)) / den : 0;
     return (i + shift) / ENV_RATE;
   });
+  const steady = straighten(beats, 60 / bpm);
   // השלמת פעמות בפתיחה שקטה ובסיום
-  const step = 60 / bpm;
-  while (beats.length && beats[0] - step >= 0) beats.unshift(beats[0] - step);
-  while (beats.length && beats[beats.length - 1] + step < n / ENV_RATE) beats.push(beats[beats.length - 1] + step);
-  return beats;
+  const step = steady.length > 1 ? (steady[steady.length - 1] - steady[0]) / (steady.length - 1) : 60 / bpm;
+  while (steady.length && steady[0] - step >= 0) steady.unshift(steady[0] - step);
+  while (steady.length && steady[steady.length - 1] + step < n / ENV_RATE) steady.push(steady[steady.length - 1] + step);
+  return steady;
+}
+
+/** שטף ספקטרלי מגיע לשיא מעט לפני ההתקפה עצמה */
+const ONSET_BIAS = 0.0065;
+
+/**
+ * הפעמות הגולמיות קופצות בעשרות אלפיות שנייה, וזה נשמע רע במטרונום.
+ * שיר בקצב קבוע מקבל רשת ישרה לגמרי, ושיר שהקצב שלו זז מקבל ממוצע מקומי.
+ */
+function straighten(raw: number[], period: number): number[] {
+  const n = raw.length;
+  if (n < 8) return raw.map((t) => t + ONSET_BIAS);
+  // מספר הפעמה לפי הזמן שעבר, כדי שפעמה שדולגה לא תזיז את כל השאר
+  const index = [0];
+  for (let i = 1; i < n; i++) index.push(index[i - 1] + Math.max(1, Math.round((raw[i] - raw[i - 1]) / period)));
+  const whole = fitLine(index, raw, 0, n);
+  const total = index[n - 1] + 1;
+  if (whole.error < 0.03) return Array.from({ length: total }, (_, i) => whole.at(i) + ONSET_BIAS);
+  const out: number[] = [];
+  for (let i = 0, k = 0; i < total; i++) {
+    while (k < n - 1 && index[k] < i) k++;
+    const from = Math.max(0, Math.min(n - 17, k - 8));
+    out.push(fitLine(index, raw, from, Math.min(n, from + 17)).at(i) + ONSET_BIAS);
+  }
+  return out;
+}
+
+/** קו ישר דרך הנקודות, עם התעלמות מחריגות. error הוא הסטייה החציונית. */
+function fitLine(x: number[], y: number[], from: number, to: number): { at: (i: number) => number; error: number } {
+  let keep = Array.from({ length: to - from }, (_, i) => from + i);
+  let a = 0;
+  let b = 0;
+  let error = 0;
+  for (let round = 0; round < 3; round++) {
+    let sx = 0; let sy = 0; let sxx = 0; let sxy = 0;
+    const n = keep.length;
+    for (const i of keep) { sx += x[i]; sy += y[i]; sxx += x[i] * x[i]; sxy += x[i] * y[i]; }
+    b = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+    a = (sy - b * sx) / n;
+    const off = (i: number): number => Math.abs(y[i] - a - b * x[i]);
+    const sorted = Array.from({ length: to - from }, (_, i) => off(from + i)).sort((p, q) => p - q);
+    error = sorted[sorted.length >> 1];
+    const limit = Math.max(0.01, error * 2.5);
+    const next = Array.from({ length: to - from }, (_, i) => from + i).filter((i) => off(i) <= limit);
+    if (next.length < 4) break;
+    keep = next;
+  }
+  return { at: (i) => a + b * i, error };
 }
 
 export function detectTempo(envelope: Float32Array): TempoResult {
@@ -131,7 +187,7 @@ export function detectTempo(envelope: Float32Array): TempoResult {
   for (let i = 0; i < n; i++) energy += x[i] * x[i];
   if (n < ENV_RATE * 4 || energy < 1e-3) return { bpm: 120, confidence: 0, beats: [] };
 
-  const maxLag = Math.min(n - 1, Math.ceil((4 * 60 * ENV_RATE) / SEARCH_MIN) + 2);
+  const maxLag = Math.min(n - 1, Math.ceil((8 * 60 * ENV_RATE) / SEARCH_MIN) + 2);
   const acf = new Float32Array(maxLag + 1);
   for (let lag = 1; lag <= maxLag; lag++) {
     let s = 0;
@@ -150,24 +206,32 @@ export function detectTempo(envelope: Float32Array): TempoResult {
   const curve: [number, number][] = [];
   for (let b = SEARCH_MIN; b <= SEARCH_MAX; b += 0.25) {
     const lag = (60 * ENV_RATE) / b;
-    const comb = (at(lag) + at(2 * lag) + at(3 * lag) + at(4 * lag)) / 4;
+    let sum = 0;
+    let weights = 0;
+    for (const [beats, w] of METRE) {
+      if (beats * lag > maxLag) continue;
+      sum += w * at(beats * lag);
+      weights += w;
+    }
+    const comb = sum / weights;
     const prior = Math.exp(-0.5 * (Math.log2(b / 125) / 0.9) ** 2);
     const s = comb * prior;
     curve.push([b, s]);
     if (s > best) { best = s; bpm = b; }
   }
 
-  // אם בקצב מהיר כל פעמה שנייה חלשה בבירור, אלה כנראה שמיניות ולא רבעים
+  // בקצב מהיר שבו כל פעמה שנייה חסרה, המהירות האמיתית היא חצי
   const beat = (60 * ENV_RATE) / bpm;
-  if (bpm >= 130 && at(beat) + at(3 * beat) < 0.88 * (at(2 * beat) + at(4 * beat))) bpm /= 2;
+  const alternation = (at(beat) + at(3 * beat)) / (at(2 * beat) + at(4 * beat) || 1);
+  if (bpm >= 125 && alternation < 0.3) bpm /= 2;
+  // ולהפך: אם גם חצאי הפעמות זהות בעוצמתן ואין שום דבר ביניהן, הן הפעמות עצמן
+  else if (bpm <= 100 && Math.abs(at(beat / 2) / at(beat) - 1) < 0.15 && at(beat / 4) < 0.15) bpm *= 2;
 
-  let beats = trackBeats(envelope, bpm);
-  let fit = fitTempo(beats);
-  if (Math.abs(fit.bpm / bpm - 1) < 0.06) {
-    bpm = fit.bpm;
-    beats = trackBeats(envelope, bpm);
-    fit = fitTempo(beats);
-  }
+  bpm = refine(env, bpm);
+  const beats = trackBeats(envelope, bpm);
+  const fit = fitTempo(beats);
+  // שיר שהקצב שלו זז לאורך הדרך: מציגים את הקצב הממוצע בפועל
+  if (fit.jitter > 0.001 && Math.abs(fit.bpm / bpm - 1) < 0.03) bpm = fit.bpm;
 
   // מתחרה שאינו כפל או חצי מעיד על זיהוי לא ברור
   let rival = 0;
@@ -181,6 +245,40 @@ export function detectTempo(envelope: Float32Array): TempoResult {
   return { bpm: Math.round(bpm * 10) / 10, confidence: strength * steady * (0.4 + 0.6 * clarity), beats };
 }
 
+/**
+ * דיוק הקצב לפי השיר כולו: מחפשים סביב ההערכה את התדר שכל ההתקפות, מההתחלה
+ * ועד הסוף, הכי נופלות עליו. בשיר של כמה דקות הדיוק הוא מאיות BPM.
+ */
+function refine(env: Float32Array, bpm: number): number {
+  const power = (b: number, harmonic: number): number => {
+    const w = (2 * Math.PI * harmonic * b) / (60 * ENV_RATE);
+    const c = Math.cos(w);
+    const s = Math.sin(w);
+    let x = 1; let y = 0; let re = 0; let im = 0;
+    for (let i = 0; i < env.length; i++) {
+      re += env[i] * x;
+      im += env[i] * y;
+      const t = x * c - y * s;
+      y = x * s + y * c;
+      x = t;
+    }
+    return Math.hypot(re, im);
+  };
+  const score = (b: number): number => power(b, 1) + power(b, 2) + power(b, 4);
+  let best = bpm;
+  // הצעד הראשון עדין מספיק כדי לא לדלג על השיא גם בשיר ארוך
+  const seconds = env.length / ENV_RATE;
+  for (let [range, step] = [bpm * 0.012, Math.min(0.2, 5 / seconds)]; step > 0.002; range = step, step /= 5) {
+    let top = 0;
+    const centre = best;
+    for (let b = centre - range; b <= centre + range; b += step) {
+      const s = score(b);
+      if (s > top) { top = s; best = b; }
+    }
+  }
+  return best;
+}
+
 /** התאמת קו ישר לפעמות: הקצב הממוצע, והסטייה היחסית ממנו. */
 function fitTempo(beats: number[]): { bpm: number; jitter: number } {
   if (beats.length < 4) return { bpm: 0, jitter: 1 };
@@ -192,6 +290,14 @@ function fitTempo(beats: number[]): { bpm: number; jitter: number } {
   const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
   const dev = gaps.reduce((a, g) => a + Math.abs(g - median), 0) / gaps.length;
   return { bpm: 60 / slope, jitter: dev / median };
+}
+
+/** מזיז את כל הפעמות בחצי פעמה, למקרה שהזיהוי נפל על ה"וגם" שביניהן. */
+export function shiftHalf(beats: number[]): number[] {
+  if (beats.length < 2) return beats;
+  const mid = beats.slice(1).map((b, i) => (b + beats[i]) / 2);
+  const lead = beats[0] - (beats[1] - beats[0]) / 2;
+  return lead >= 0 ? [lead, ...mid] : mid;
 }
 
 /** קצב מתוך הקשות. הפסקה של יותר משתי שניות מתחילה ספירה חדשה. */

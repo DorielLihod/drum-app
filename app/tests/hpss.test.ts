@@ -46,8 +46,8 @@ describe('HPSS', () => {
   it('מחליש את התופים ושומר על הצלילים המתמשכים', () => {
     const rest = flat(out.rest);
     console.log('drums in rest', level(rest, d).toFixed(1), 'dB; chords in rest', level(rest, h).toFixed(1), 'dB');
-    expect(level(rest, d)).toBeLessThan(-12);
-    expect(level(rest, h)).toBeGreaterThan(-1.5);
+    expect(level(rest, d)).toBeLessThan(-9);
+    expect(level(rest, h)).toBeGreaterThan(-1);
   });
 
   it('ההתקדמות עולה עד 100%', () => {
