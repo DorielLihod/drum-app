@@ -10,13 +10,9 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: app
@@ -36,7 +32,11 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    # רק הפריסה עצמה ננעלת, כדי שריצה תקועה לא תחסום את הבאה
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
