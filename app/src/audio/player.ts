@@ -1,0 +1,154 @@
+import { chunkCount, SAMPLE_RATE, type StereoChunk } from './format';
+import workletUrl from './player-worklet.ts?worker&url';
+
+type Pcm = Int16Array<ArrayBuffer>;
+export type ToWorklet =
+  | { type: 'begin'; id: number; length: number; stems: boolean }
+  | { type: 'chunk'; id: number; drums: boolean; index: number; l: Pcm; r: Pcm }
+  | { type: 'commit'; id: number; swap: boolean }
+  | { type: 'seek'; position: number }
+  | { type: 'drums' | 'master'; gain: number }
+  | { type: 'play' | 'pause' | 'unload' };
+export interface FromWorklet { position: number; playing: boolean; time: number; ended: boolean }
+
+export interface TrackSource {
+  length: number;
+  stems: boolean;
+  read(part: 'base' | 'drums', index: number): Promise<StereoChunk>;
+}
+
+/** הצד של ה-UI: יוצר את ה-AudioContext, מזרים אליו מקטעים ועוקב אחרי המיקום. */
+export class Player {
+  onchange: () => void = () => {};
+  playing = false;
+  length = 0;
+  private ctx: AudioContext | null = null;
+  private node: AudioWorkletNode | null = null;
+  private ready: Promise<AudioWorkletNode> | null = null;
+  private last: FromWorklet = { position: 0, playing: false, time: 0, ended: false };
+  private loadId = 0;
+  private loading: Promise<boolean> = Promise.resolve(false);
+  private suspendTimer = 0;
+  private gains = { drums: 1, master: 1 };
+
+  private init(): Promise<AudioWorkletNode> {
+    this.ready ??= (async () => {
+      // באייפון: ניגון שלא מושתק על ידי מתג השקט
+      const session = (navigator as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+      const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'playback' });
+      this.ctx = ctx;
+      await ctx.audioWorklet.addModule(workletUrl);
+      const node = new AudioWorkletNode(ctx, 'drum-player', { numberOfInputs: 0, outputChannelCount: [2] });
+      node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
+        this.last = e.data;
+        if (e.data.ended) {
+          this.playing = false;
+          this.suspendSoon();
+          this.onchange();
+        }
+      };
+      node.connect(ctx.destination);
+      // שיחה נכנסת או אפליקציה אחרת עצרו את האודיו: מציגים עצירה, והמשך בלחיצה
+      ctx.addEventListener('statechange', () => {
+        if (this.playing && ctx.state !== 'running') {
+          this.pause();
+        }
+      });
+      this.node = node;
+      this.send({ type: 'drums', gain: this.gains.drums });
+      this.send({ type: 'master', gain: this.gains.master });
+      return node;
+    })();
+    this.ready.catch(() => { this.ready = null; });
+    return this.ready;
+  }
+
+  private send(m: ToWorklet, transfer: Transferable[] = []): void {
+    this.node?.port.postMessage(m, transfer);
+  }
+
+  /** טוען שיר. עם swap מחליף את המקור בערוצים המופרדים בלי לעצור. */
+  load(source: TrackSource, swap = false): Promise<boolean> {
+    const done = this.transfer(source, swap);
+    if (!swap) this.loading = done;
+    return done;
+  }
+
+  private async transfer(source: TrackSource, swap: boolean): Promise<boolean> {
+    const id = ++this.loadId;
+    await this.init();
+    if (id !== this.loadId) return false;
+    if (!swap) {
+      this.playing = false;
+      this.send({ type: 'unload' });
+      this.last = { position: 0, playing: false, time: 0, ended: false };
+      this.length = source.length;
+    }
+    this.send({ type: 'begin', id, length: source.length, stems: source.stems });
+    for (let index = 0; index < chunkCount(source.length); index++) {
+      for (const part of source.stems ? (['base', 'drums'] as const) : (['base'] as const)) {
+        const { l, r } = await source.read(part, index);
+        if (id !== this.loadId) return false;
+        this.send({ type: 'chunk', id, drums: part === 'drums', index, l, r }, [l.buffer, r.buffer]);
+      }
+    }
+    this.send({ type: 'commit', id, swap });
+    this.onchange();
+    return true;
+  }
+
+  unload(): void {
+    this.loadId++;
+    this.pause();
+    this.send({ type: 'unload' });
+    this.length = 0;
+  }
+
+  async play(): Promise<void> {
+    clearTimeout(this.suspendTimer);
+    const resumed = this.ctx?.resume(); // לפני כל המתנה, כדי שזה עדיין ייחשב חלק מהלחיצה
+    // לחיצה בזמן שהשיר עוד נטען: ממתינים, אחרת הנגן יציג ניגון בלי צליל
+    if (!(await this.loading.catch(() => false)) || !this.ctx || !this.length) return;
+    await (resumed ?? this.ctx.resume());
+    this.last = { ...this.last, time: this.ctx.currentTime, playing: true };
+    if (this.last.position >= this.length) this.last.position = 0;
+    this.playing = true;
+    this.send({ type: 'play' });
+    this.onchange();
+  }
+
+  pause(): void {
+    if (!this.playing) return;
+    this.last = { ...this.last, position: this.position, playing: false };
+    this.playing = false;
+    this.send({ type: 'pause' });
+    this.suspendSoon();
+    this.onchange();
+  }
+
+  private suspendSoon(): void {
+    clearTimeout(this.suspendTimer);
+    this.suspendTimer = window.setTimeout(() => {
+      if (!this.playing) void this.ctx?.suspend();
+    }, 400);
+  }
+
+  seek(position: number): void {
+    const p = Math.max(0, Math.min(this.length, position));
+    this.last = { ...this.last, position: p, time: this.ctx?.currentTime ?? 0 };
+    this.send({ type: 'seek', position: p });
+  }
+
+  setGain(which: 'drums' | 'master', gain: number): void {
+    this.gains[which] = gain;
+    this.send({ type: which, gain });
+  }
+
+  /** המיקום הנוכחי בדגימות, לפי שעון האודיו */
+  get position(): number {
+    const { position, playing, time } = this.last;
+    if (!playing || !this.ctx) return position;
+    return Math.min(this.length, position + (this.ctx.currentTime - time) * SAMPLE_RATE);
+  }
+}
