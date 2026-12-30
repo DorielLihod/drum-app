@@ -38,17 +38,19 @@ class PlayerProcessor extends AudioWorkletProcessor {
         break;
       }
       case 'unload': core.unload(); this.incoming = null; break;
-      case 'play': core.play(); break;
+      case 'play': core.play(m.countIn); break;
       case 'pause': core.pause(); break;
       case 'seek': core.seek(m.position); break;
       case 'drums': core.setDrums(m.gain); return;
+      case 'metronome': core.setMetronome(m.gain); return;
+      case 'beats': core.setBeats(m.beats); return;
       case 'master': core.setMaster(m.gain); return;
     }
     this.report(false);
   }
 
   private report(ended: boolean): void {
-    const msg: FromWorklet = { position: this.core.reported, playing: this.core.playing, time: currentTime, ended };
+    const msg: FromWorklet = { position: this.core.reported, waiting: this.core.waiting, playing: this.core.playing, time: currentTime, ended };
     this.port.postMessage(msg);
   }
 

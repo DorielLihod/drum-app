@@ -77,6 +77,55 @@ describe('נגן', () => {
     expect(maxStep(l)).toBeLessThan(maxStep(sine) * 1.05);
   });
 
+  describe('מטרונום', () => {
+    const beats = [1000, 23050, 45100, 67150, 441000, 463050];
+    /** דגימות שבהן מתחילה נקישה */
+    const onsets = (x: Float32Array) => {
+      const out: number[] = [];
+      let quiet = 1e9;
+      x.forEach((v, i) => { if (Math.abs(v) > 1e-4) { if (quiet > 1000) out.push(i); quiet = 0; } else quiet++; });
+      return out;
+    };
+    const player = () => {
+      const p = make(toChunks(silent), null);
+      p.setBeats(beats);
+      p.setMetronome(1);
+      p.play();
+      return p;
+    };
+
+    it('הנקישות על הפעמות, גם אחרי מעבר בשיר', () => {
+      const p = player();
+      let from = 0;
+      const { l } = render(p, 128 * 900, (b) => { if (b === 600) { p.seek(440000); from = b * 128; } });
+      const at = onsets(l);
+      expect(at.length).toBe(6);
+      [1000, 23050, 45100, 67150].forEach((b, i) => expect(Math.abs(at[i] - b)).toBeLessThan(6));
+      // אחרי המעבר: אותה סטייה קבועה של הנמכת המעבר לשתי הנקישות
+      expect(Math.abs(at[5] - at[4] - 22050)).toBeLessThan(3);
+      expect(at[4] - from - 1000).toBeLessThan(400);
+    });
+
+    it('כבוי: אין נקישות', () => {
+      const p = player();
+      p.setMetronome(0);
+      render(p, 128 * 5);
+      expect(peak(render(p, 128 * 700).l)).toBeLessThan(0.01);
+    });
+
+    it('ספירה לאחור: ארבע נקישות, והפעמה הראשונה בשיר ממשיכה אותן', () => {
+      const p = make(toChunks(silent), null);
+      p.setBeats(beats);
+      p.setMetronome(1);
+      p.play(true);
+      const { l } = render(p, 128 * 1100);
+      const at = onsets(l);
+      expect(at.length).toBeGreaterThanOrEqual(6);
+      for (let i = 1; i < 6; i++) expect(Math.abs(at[i] - at[i - 1] - 22050)).toBeLessThan(6);
+      expect(p.position).toBe(128 * 1100 - (4 * 22050 - 1000));
+    });
+  });
+
   it('מדווח על סוף השיר, וניגון נוסף מתחיל מההתחלה', () => {
     const p = make(toChunks(sine), null);
     p.seek(LEN - 1000);

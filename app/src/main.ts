@@ -2,7 +2,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { SAMPLE_RATE } from './audio/format';
 import { importSong, ImportError } from './audio/import';
 import { Player } from './audio/player';
-import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, TapTempo, trackBeats } from './dsp/tempo';
+import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
 import { Waveform } from './ui/waveform';
@@ -27,6 +27,8 @@ const taps = new TapTempo();
 let song: Song | null = null;
 let muted = false;
 let latencyMs = 0;
+let metronome = false;
+let countIn = false;
 
 // ---------- הודעות ----------
 
@@ -202,7 +204,7 @@ player.onchange = () => {
 };
 $('play').addEventListener('click', () => {
   if (player.playing) player.pause();
-  else void player.play();
+  else void player.play(countIn);
 });
 const skip = (s: number): void => player.seek(player.position + s * SAMPLE_RATE);
 $('back').addEventListener('click', () => skip(-10));
@@ -248,7 +250,14 @@ const showBpm = (v: number): string => String(Math.round(v * 10) / 10);
 function renderTempo(): void {
   if (!song) return;
   const { bpm, source, confidence, autoBpm } = song.tempo;
-  $('bpm').textContent = String(Math.round(bpm));
+  const [whole, tenth] = showBpm(bpm).split('.');
+  $('bpm').textContent = whole;
+  if (tenth) {
+    const small = document.createElement('small');
+    small.textContent = `.${tenth}`;
+    $('bpm').append(small);
+  }
+  player.setBeats(song.tempo.beats);
   $('confidence').hidden = source === 'manual' || confidence >= LOW_CONFIDENCE;
   input('bpm-input').value = showBpm(bpm);
   $('auto').textContent = `חזרה לזיהוי האוטומטי (${showBpm(autoBpm)})`;
@@ -269,6 +278,37 @@ $('half').addEventListener('click', () => { if (song!.tempo.bpm / 2 >= MIN_BPM) 
 $('double').addEventListener('click', () => { if (song!.tempo.bpm * 2 <= MAX_BPM) setBpm(song!.tempo.bpm * 2); });
 $('auto').addEventListener('click', () => setBpm(song!.tempo.autoBpm, 'auto'));
 input('bpm-input').addEventListener('change', () => setBpm(input('bpm-input').value ? Number(input('bpm-input').value) : NaN));
+
+$('shift').addEventListener('click', () => {
+  if (!song) return;
+  song.tempo = { ...song.tempo, beats: shiftHalf(song.tempo.beats) };
+  renderTempo();
+  void updateSong(song.id, { tempo: song.tempo });
+});
+
+// ---------- מטרונום ----------
+
+function renderMetronome(): void {
+  const volume = Number(input('metro-volume').value) / 100;
+  player.setGain('metronome', metronome ? volume : 0);
+  $('metronome').setAttribute('aria-pressed', String(metronome));
+  $('metronome').toggleAttribute('data-on', metronome);
+  for (const e of document.querySelectorAll<HTMLElement>('[data-metro]')) e.hidden = !metronome;
+  $('count-in').setAttribute('aria-pressed', String(countIn));
+  $('count-in').textContent = countIn ? 'ספירה של 4 לפני השיר: פועלת' : 'ספירה של 4 לפני השיר: כבויה';
+}
+$('metronome').addEventListener('click', () => {
+  metronome = !metronome;
+  renderMetronome();
+  void setSetting('metronome', Number(metronome));
+});
+$('count-in').addEventListener('click', () => {
+  countIn = !countIn;
+  renderMetronome();
+  void setSetting('count-in', Number(countIn));
+});
+input('metro-volume').addEventListener('input', renderMetronome);
+input('metro-volume').addEventListener('change', () => void setSetting('metro-volume', Number(input('metro-volume').value)));
 
 let tapReset = 0;
 $('tap').addEventListener('pointerdown', (e) => {
@@ -298,7 +338,7 @@ async function renderLibrary(): Promise<void> {
     name.textContent = s.name;
     const info = document.createElement('span');
     info.className = 'note';
-    info.textContent = `${clock(s.length / SAMPLE_RATE)} · ${Math.round(s.tempo.bpm)} BPM${s.status === 'ready' ? '' : ' · עוד לא הופרד'}`;
+    info.textContent = `${clock(s.length / SAMPLE_RATE)} · ${showBpm(s.tempo.bpm)} BPM${s.status === 'ready' ? '' : ' · עוד לא הופרד'}`;
     pick.append(name, info);
     pick.addEventListener('click', () => { $<HTMLDialogElement>('library').close(); void openSong(s.id); });
     const del = document.createElement('button');
@@ -343,6 +383,10 @@ async function start(): Promise<void> {
   const master = await getSetting('master', 100);
   input('master').value = String(master);
   player.setGain('master', master / 100);
+  metronome = (await getSetting('metronome', 0)) === 1;
+  countIn = (await getSetting('count-in', 0)) === 1;
+  input('metro-volume').value = String(await getSetting('metro-volume', 70));
+  renderMetronome();
   await cleanOrphans();
   const songs = await listSongs();
   $('open-library').hidden = songs.length === 0;

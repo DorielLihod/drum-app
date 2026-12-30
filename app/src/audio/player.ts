@@ -7,9 +7,11 @@ export type ToWorklet =
   | { type: 'chunk'; id: number; drums: boolean; index: number; l: Pcm; r: Pcm }
   | { type: 'commit'; id: number; swap: boolean }
   | { type: 'seek'; position: number }
-  | { type: 'drums' | 'master'; gain: number }
-  | { type: 'play' | 'pause' | 'unload' };
-export interface FromWorklet { position: number; playing: boolean; time: number; ended: boolean }
+  | { type: 'drums' | 'master' | 'metronome'; gain: number }
+  | { type: 'beats'; beats: number[] }
+  | { type: 'play'; countIn: boolean }
+  | { type: 'pause' | 'unload' };
+export interface FromWorklet { position: number; waiting: number; playing: boolean; time: number; ended: boolean }
 
 export interface TrackSource {
   length: number;
@@ -25,11 +27,12 @@ export class Player {
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private ready: Promise<AudioWorkletNode> | null = null;
-  private last: FromWorklet = { position: 0, playing: false, time: 0, ended: false };
+  private last: FromWorklet = { position: 0, waiting: 0, playing: false, time: 0, ended: false };
   private loadId = 0;
   private loading: Promise<boolean> = Promise.resolve(false);
   private suspendTimer = 0;
-  private gains = { drums: 1, master: 1 };
+  private beats: number[] = [];
+  private gains = { drums: 1, master: 1, metronome: 0 };
 
   private init(): Promise<AudioWorkletNode> {
     this.ready ??= (async () => {
@@ -58,6 +61,8 @@ export class Player {
       this.node = node;
       this.send({ type: 'drums', gain: this.gains.drums });
       this.send({ type: 'master', gain: this.gains.master });
+      this.send({ type: 'metronome', gain: this.gains.metronome });
+      this.send({ type: 'beats', beats: this.beats });
       return node;
     })();
     this.ready.catch(() => { this.ready = null; });
@@ -82,7 +87,7 @@ export class Player {
     if (!swap) {
       this.playing = false;
       this.send({ type: 'unload' });
-      this.last = { position: 0, playing: false, time: 0, ended: false };
+      this.last = { position: 0, waiting: 0, playing: false, time: 0, ended: false };
       this.length = source.length;
     }
     this.send({ type: 'begin', id, length: source.length, stems: source.stems });
@@ -105,7 +110,7 @@ export class Player {
     this.length = 0;
   }
 
-  async play(): Promise<void> {
+  async play(countIn = false): Promise<void> {
     clearTimeout(this.suspendTimer);
     const resumed = this.ctx?.resume(); // לפני כל המתנה, כדי שזה עדיין ייחשב חלק מהלחיצה
     // לחיצה בזמן שהשיר עוד נטען: ממתינים, אחרת הנגן יציג ניגון בלי צליל
@@ -114,7 +119,7 @@ export class Player {
     this.last = { ...this.last, time: this.ctx.currentTime, playing: true };
     if (this.last.position >= this.length) this.last.position = 0;
     this.playing = true;
-    this.send({ type: 'play' });
+    this.send({ type: 'play', countIn });
     this.onchange();
   }
 
@@ -136,19 +141,26 @@ export class Player {
 
   seek(position: number): void {
     const p = Math.max(0, Math.min(this.length, position));
-    this.last = { ...this.last, position: p, time: this.ctx?.currentTime ?? 0 };
+    this.last = { ...this.last, position: p, waiting: 0, time: this.ctx?.currentTime ?? 0 };
     this.send({ type: 'seek', position: p });
   }
 
-  setGain(which: 'drums' | 'master', gain: number): void {
+  setGain(which: 'drums' | 'master' | 'metronome', gain: number): void {
     this.gains[which] = gain;
     this.send({ type: which, gain });
   }
 
+  /** מיקומי הפעמות בשניות, למטרונום ולספירה לאחור */
+  setBeats(seconds: number[]): void {
+    this.beats = seconds.map((s) => Math.max(0, Math.round(s * SAMPLE_RATE)));
+    this.send({ type: 'beats', beats: this.beats });
+  }
+
   /** המיקום הנוכחי בדגימות, לפי שעון האודיו */
   get position(): number {
-    const { position, playing, time } = this.last;
+    const { position, waiting, playing, time } = this.last;
     if (!playing || !this.ctx) return position;
-    return Math.min(this.length, position + (this.ctx.currentTime - time) * SAMPLE_RATE);
+    const passed = (this.ctx.currentTime - time) * SAMPLE_RATE - waiting; // בספירה לאחור השיר עוד עומד
+    return Math.min(this.length, position + Math.max(0, passed));
   }
 }

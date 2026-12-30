@@ -135,6 +135,16 @@ try {
   assert.equal(await text('#drums-value'), '30%');
   step('סליידר והשתקה');
 
+  await setDrums(0);
+  const without = await measure();
+  await page.click('#metronome');
+  const withClick = await measure();
+  console.log(`  מטרונום: ${without.toFixed(3)} → ${withClick.toFixed(3)}`);
+  assert.ok(withClick > without * 1.05);
+  await setDrums(30);
+  await shot('metronome');
+  step('מטרונום');
+
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForTimeout(300);
   assert.ok(Math.abs((await seconds()) - SECONDS / 2) <= 2);
@@ -161,7 +171,23 @@ try {
   await page.fill('#bpm-input', '97.5');
   await page.locator('#bpm-input').blur();
   await page.click('#tempo [data-close]');
-  assert.equal(await text('#bpm'), '98');
+  assert.equal(await text('#bpm'), '97.5');
+  await page.click('#open-tempo');
+  await page.click('#shift');
+  await page.click('#count-in');
+  await shot('tempo2');
+  await page.click('#tempo [data-close]');
+  const before = await seconds();
+  await page.click('#play');
+  await page.waitForTimeout(1200);
+  assert.equal(await seconds(), before, 'השיר התחיל לפני סוף הספירה');
+  await page.waitForTimeout(3000);
+  assert.ok((await seconds()) > before);
+  await page.click('#play');
+  await page.click('#open-tempo');
+  await page.click('#count-in');
+  await page.click('#tempo [data-close]');
+  step('הזזה בחצי פעמה וספירה לאחור');
   step('כפל, חצי, הקשה ותיקון ידני');
 
   await page.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready);
@@ -169,7 +195,7 @@ try {
   await ctx.setOffline(true);
   await page.reload();
   await separated();
-  assert.equal(await text('#bpm'), '98');
+  assert.equal(await text('#bpm'), '97.5');
   assert.equal(await text('#drums-value'), '30%');
   await page.click('#play');
   await page.waitForTimeout(1500);

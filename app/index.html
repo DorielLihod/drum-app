@@ -44,7 +44,7 @@
 
   <main id="player" hidden>
     <section id="tempo-box" aria-label="קצב">
-      <button id="open-tempo" aria-label="תיקון הקצב">
+      <button id="open-tempo" aria-label="קצב ומטרונום">
         <span id="bpm" dir="ltr">–</span>
         <span class="unit">BPM</span>
       </button>
@@ -68,7 +68,10 @@
           <button id="retry" class="btn" hidden>ניסיון נוסף</button>
         </div>
       </div>
-      <button id="mute" class="btn" aria-pressed="false">השתקת תופים</button>
+      <div class="pair">
+        <button id="mute" class="btn" aria-pressed="false">השתקת תופים</button>
+        <button id="metronome" class="btn" aria-pressed="false">מטרונום</button>
+      </div>
       <p class="note">הנמכה משמעותית, לא הסרה מושלמת. שאריות של תופים יישארו.</p>
     </section>
 
@@ -83,6 +86,8 @@
     <section id="master-box">
       <label for="master">עוצמה כללית</label>
       <input id="master" type="range" min="0" max="100" value="100" dir="ltr" />
+      <label for="metro-volume" data-metro>עוצמת מטרונום</label>
+      <input id="metro-volume" data-metro type="range" min="5" max="100" value="70" dir="ltr" />
     </section>
   </main>
 
@@ -93,7 +98,7 @@
   </dialog>
 
   <dialog id="tempo" aria-labelledby="tempo-title">
-    <div class="row"><h2 id="tempo-title">תיקון הקצב</h2><button class="btn" data-close>סגירה</button></div>
+    <div class="row"><h2 id="tempo-title">קצב ומטרונום</h2><button class="btn" data-close>סגירה</button></div>
     <div class="bpm-edit" dir="ltr">
       <button id="bpm-down" class="btn" aria-label="הורדת BPM ב-1">−</button>
       <input id="bpm-input" type="number" inputmode="decimal" min="40" max="260" step="0.1" aria-label="BPM" />
@@ -102,6 +107,8 @@
     <div class="pair" dir="ltr"><button id="half" class="btn">÷2</button><button id="double" class="btn">×2</button></div>
     <button id="tap" class="btn big">הקישו כאן בקצב</button>
     <button id="auto" class="btn"></button>
+    <button id="shift" class="btn">המטרונום נופל בין הפעמות? הזזה בחצי</button>
+    <button id="count-in" class="btn" aria-pressed="false"></button>
     <label for="latency">השהיית הבהוב הפעמה: <span id="latency-value" dir="ltr"></span></label>
     <input id="latency" type="range" min="0" max="600" step="10" dir="ltr" />
     <p class="note">בבלוטוס הצליל מגיע באיחור. מנגנים שיר ומזיזים עד שההבהוב של ה-BPM נופל על מה ששומעים. זה לא משנה את הצליל.</p>

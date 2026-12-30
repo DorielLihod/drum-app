@@ -46,6 +46,7 @@ header { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 #open-tempo:focus-visible { outline: 3px solid var(--brass); }
 #bpm { font-size: min(34vw, 19vh); line-height: .95; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; color: var(--ink); }
 #bpm.beat { color: var(--brass); }
+#bpm small { font-size: .45em; letter-spacing: 0; }
 .unit { color: var(--dim); font-size: 18px; letter-spacing: .1em; }
 #confidence { display: inline-block; color: var(--bg); background: var(--brass); border-radius: 8px; padding: 2px 12px; font-size: 16px; font-weight: 600; margin-top: 4px; }
 
@@ -71,14 +72,15 @@ header { display: flex; align-items: center; gap: 12px; min-height: 52px; }
   border: 1px solid var(--line); font-size: 20px; font-weight: 600; text-align: center;
   background: linear-gradient(to right, #5a3a34 var(--p, 0%), var(--panel) var(--p, 0%));
 }
-#mute { min-height: 64px; font-size: 20px; }
+#mute, #metronome { min-height: 64px; font-size: 19px; padding: 0 8px; }
+#metronome[aria-pressed='true'], #count-in[aria-pressed='true'] { background: var(--brass); border-color: var(--brass); color: var(--bg); }
 #mute[aria-pressed='true'] { background: var(--drum); border-color: var(--drum); color: #140604; }
 
 #transport { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 12px; }
 #transport .btn { min-height: 84px; font-size: 24px; padding: 0; }
 #play svg { width: 48px; height: 48px; fill: currentColor; display: block; margin: auto; }
-#master-box { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 16px; font-size: 16px; }
-#master, #latency { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
+#master-box { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 16px; font-size: 16px; }
+#master, #metro-volume, #latency { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
 
 dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 18px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
 dialog[open] { display: grid; gap: 14px; align-content: start; }
@@ -95,7 +97,7 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
 #bpm-input { font: inherit; font-size: 40px; font-weight: 800; text-align: center; width: 100%; min-width: 0; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; appearance: textfield; -moz-appearance: textfield; user-select: text; -webkit-user-select: text; }
 #bpm-input::-webkit-inner-spin-button { display: none; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.pair .btn { min-height: 64px; font-size: 24px; }
+#tempo .pair .btn { min-height: 64px; font-size: 24px; }
 #tap { min-height: 110px; }
 
 #busy { position: fixed; inset: 0; background: rgb(16 18 20 / .92); display: flex; flex-direction: column; gap: 20px; align-items: center; justify-content: center; font-size: 22px; z-index: 5; }
@@ -116,14 +118,17 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
   #bpm { font-size: min(17vw, 30vh); }
   .unit { font-size: 14px; }
   #transport .btn { min-height: 64px; }
-  #mute { min-height: 56px; }
+  #mute, #metronome { min-height: 52px; }
+  #drums-box:has([data-on]) .note { display: none; }
 }
 @media (max-height: 700px) and (orientation: portrait) {
   #player { gap: 8px; }
   #bpm { font-size: 15vh; }
   .fader { height: 72px; }
   #drums::-webkit-slider-thumb { height: 72px; }
-  #mute { min-height: 52px; }
+  #mute, #metronome { min-height: 52px; }
+  #drums-box:has([data-on]) .note { display: none; }
+  #master-box input { height: 36px; }
   #drums-box { gap: 6px; }
   #drums-box .note { font-size: 12px; }
   #transport .btn { min-height: 60px; }
