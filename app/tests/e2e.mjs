@@ -171,6 +171,25 @@ try {
   assert.equal(await seconds(), at);
   step('מעבר בשיר ועצירה');
 
+  // כאן השיר עומד. כיבוי והפעלה מחדש: המטרונום מנקש לבד, ונשתק בכיבוי
+  // כשהאודיו מושהה המדידה קופאת על הערך האחרון, אבל בפועל אין צליל
+  const heard = async () => { await page.waitForTimeout(1300); return page.evaluate(() => (window.__out.context.state === 'running' ? window.rms() : 0)); };
+  const stopped = await seconds();
+  await page.tap('#metronome');
+  assert.ok((await heard()) < 1e-4, 'יש צליל כשהכול כבוי');
+  await page.tap('#metronome');
+  assert.equal(await page.getAttribute('#metronome', 'aria-pressed'), 'true');
+  assert.ok((await heard()) > 0.005, 'המטרונום לא מנקש כשהשיר עומד');
+  assert.equal(await seconds(), stopped);
+  await page.tap('#metronome');
+  assert.ok((await heard()) < 1e-4, 'המטרונום לא נעצר');
+  await page.tap('#metronome');
+  await page.click('#play');
+  await page.waitForTimeout(1500);
+  assert.ok((await seconds()) > stopped);
+  await page.click('#play');
+  step('מטרונום בלי שיר מתנגן, ומעבר ממנו לניגון');
+
   await page.click('#open-tempo');
   await shot('tempo');
   await page.click('#double');

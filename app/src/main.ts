@@ -3,7 +3,7 @@ import { SAMPLE_RATE } from './audio/format';
 import { importSong } from './audio/import';
 import { ImportError } from './audio/package';
 import { Player } from './audio/player';
-import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, trackBeats } from './dsp/tempo';
+import { alignBeats, LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
 import { Waveform } from './ui/waveform';
@@ -204,7 +204,7 @@ const PAUSE = 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z';
 player.onchange = () => {
   $('play-icon').setAttribute('d', player.playing ? PAUSE : PLAY);
   $('play').setAttribute('aria-label', player.playing ? 'עצירה' : 'ניגון');
-  screenLock.set(player.playing);
+  screenLock.set(player.playing || player.ticking);
 };
 $('play').addEventListener('click', () => {
   if (player.playing) player.pause();
@@ -261,7 +261,7 @@ function renderTempo(): void {
     small.textContent = `.${tenth}`;
     $('bpm').append(small);
   }
-  player.setBeats(song.tempo.beats);
+  player.setBeats(song.tempo.beats, bpm);
   $('confidence').hidden = source === 'manual' || confidence >= LOW_CONFIDENCE;
   input('bpm-input').value = showBpm(bpm);
   $('auto').textContent = `חזרה לזיהוי האוטומטי (${showBpm(autoBpm)})`;
@@ -297,14 +297,39 @@ function renderMetronome(): void {
   player.setGain('metronome', metronome ? volume : 0);
   $('metronome').setAttribute('aria-pressed', String(metronome));
   $('metronome').toggleAttribute('data-on', metronome);
-  for (const e of document.querySelectorAll<HTMLElement>('[data-metro]')) e.hidden = !metronome;
   $('count-in').setAttribute('aria-pressed', String(countIn));
   $('count-in').textContent = countIn ? 'ספירה של 4 לפני השיר: פועלת' : 'ספירה של 4 לפני השיר: כבויה';
 }
-$('metronome').addEventListener('click', () => {
+/** מעל ההשהיה הזו (בלוטוס) נקישה מיידית תישמע באיחור ומחוץ לקצב, ולכן מתחילים מהפעמה הבאה */
+const LATE_CLICK = 0.06;
+
+function toggleMetronome(): void {
   metronome = !metronome;
   renderMetronome();
   void setSetting('metronome', Number(metronome));
+  if (!metronome) return player.stopTicking();
+  // הלחיצה היא הפעמה. מיישרים לפי מה שנשמע באוזניות ברגע הלחיצה, לא לפי מה שהנגן כבר שלח.
+  const latency = latencyMs / 1000 || player.outputLatency;
+  if (song && player.playing) {
+    const beats = alignBeats(song.tempo.beats, player.position / SAMPLE_RATE - latency);
+    if (beats !== song.tempo.beats) {
+      song.tempo = { ...song.tempo, beats };
+      renderTempo();
+      void updateSong(song.id, { tempo: song.tempo });
+    }
+  }
+  void player.startMetronome(latency < LATE_CLICK);
+}
+// ברגע הנגיעה ולא בהרמת האצבע. click נשאר למקלדת ולקורא מסך.
+let pressed = false;
+$('metronome').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  pressed = true;
+  toggleMetronome();
+});
+$('metronome').addEventListener('click', (e) => {
+  if (e.detail === 0 || !pressed) toggleMetronome();
+  pressed = false;
 });
 $('count-in').addEventListener('click', () => {
   countIn = !countIn;

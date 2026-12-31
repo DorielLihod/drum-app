@@ -45,6 +45,10 @@ export class PlayerCore {
   /** דגימות שנותרו עד תחילת השיר בזמן ספירה לאחור */
   private countLeft = 0;
   private countTicks: number[] = [];
+  /** אורך פעמה בדגימות, למטרונום שמנקש כשהשיר עומד */
+  private period = 0;
+  /** דגימות עד הנקישה הבאה כשהמטרונום מנקש לבד, או -1 */
+  private freeLeft = -1;
   private readonly smooth: number;
   private readonly fadeStep: number;
 
@@ -62,6 +66,7 @@ export class PlayerCore {
     this.playing = false;
     this.fade = 0;
     this.countLeft = 0;
+    this.freeLeft = -1;
     this.findBeat();
   }
 
@@ -74,6 +79,7 @@ export class PlayerCore {
     this.track = null;
     this.nextTrack = null;
     this.playing = false;
+    this.freeLeft = -1;
     this.position = 0;
   }
 
@@ -83,6 +89,8 @@ export class PlayerCore {
     this.findBeat();
     this.countLeft = 0;
     if (countIn && !this.playing) this.startCount();
+    else if (this.freeLeft >= 0) this.joinFree();
+    this.freeLeft = -1;
     this.playing = true;
   }
 
@@ -91,13 +99,45 @@ export class PlayerCore {
     this.countLeft = 0;
   }
 
-  /** מיקומי הפעמות בדגימות, בסדר עולה */
-  setBeats(beats: number[]): void {
+  /** מיקומי הפעמות בדגימות, בסדר עולה, ואורך פעמה בדגימות */
+  setBeats(beats: number[], period = 0): void {
     this.beats = beats;
+    this.period = period;
     this.findBeat();
   }
 
-  setMetronome(gain: number): void { this.metroTarget = gain; }
+  setMetronome(gain: number): void {
+    this.metroTarget = gain;
+    if (gain === 0) this.freeLeft = -1;
+  }
+
+  /**
+   * המטרונום הופעל עכשיו. כשהשיר עומד הוא מתחיל לנקש מיד, לפי הקצב.
+   * כשהשיר מתנגן הפעמות כבר הוזזו אל הלחיצה, ו-now קובע אם להשמיע נקישה גם ברגע זה.
+   */
+  strike(now: boolean): void {
+    if (this.countLeft > 0) return;
+    if (!this.playing) {
+      if (this.period > 0) this.freeLeft = 0;
+    } else if (now) {
+      this.clickAt = 0;
+      this.counting = false;
+      // הפעמה של הלחיצה עצמה כבר נשמעה, ולא חוזרים עליה
+      while (this.beats[this.nextBeat] < this.position + this.period / 4) this.nextBeat++;
+    } else return;
+    this.metroGain = this.metroTarget;
+  }
+
+  /** המטרונום מנקש לבד: השיר ממתין פחות מפעמה, ונכנס כך שהפעמות שלו ממשיכות את הנקישות */
+  private joinFree(): void {
+    const { period, beats, nextBeat } = this;
+    if (nextBeat >= beats.length) return;
+    const lead = beats[nextBeat] - this.position;
+    const wait = (((this.freeLeft - lead) % period) + period) % period;
+    this.countLeft = Math.round(wait);
+    this.countTicks = this.freeLeft < wait ? [Math.round(wait - this.freeLeft)].filter((t) => t > 0) : [];
+    this.countGain = this.metroTarget;
+  }
 
   /** דגימות עד שהשיר עצמו מתחיל, או 0 */
   get waiting(): number { return this.countLeft; }
@@ -161,6 +201,10 @@ export class PlayerCore {
         this.countLeft--;
         outL[i] = outR[i] = tick;
         continue;
+      }
+      if (this.freeLeft >= 0) {
+        if (this.freeLeft < 1) { this.clickAt = 0; this.counting = false; this.freeLeft += this.period; }
+        this.freeLeft--;
       }
       const up = this.playing && this.seekTo < 0;
       this.fade = up ? Math.min(1, this.fade + this.fadeStep) : Math.max(0, this.fade - this.fadeStep);

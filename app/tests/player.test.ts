@@ -113,6 +113,36 @@ describe('נגן', () => {
       expect(peak(render(p, 128 * 700).l)).toBeLessThan(0.01);
     });
 
+    it('הפעלה כשהשיר עומד: נקישה מיד, המשך לפי הקצב, והשיר נכנס על הפעמה', () => {
+      const p = make(toChunks(silent), null);
+      p.setBeats(Array.from({ length: 40 }, (_, i) => 1000 + i * 22050), 22050);
+      p.setMetronome(1);
+      p.strike(true);
+      const before = 128 * 500;
+      const { l } = render(p, 128 * 1400, (b) => { if (b === 500) p.play(); });
+      const at = onsets(l);
+      expect(at[0]).toBeLessThan(40);
+      expect(at.length).toBeGreaterThanOrEqual(8);
+      for (let i = 1; i < 8; i++) expect(Math.abs(at[i] - at[i - 1] - 22050)).toBeLessThan(6);
+      expect(p.position).toBeGreaterThan(128 * 1400 - before - 22050);
+      p.pause();
+      expect(peak(render(p, 128 * 900).l.subarray(4000))).toBeLessThan(0.01);
+    });
+
+    it('הפעלה בזמן ניגון: נקישה מיד בעוצמה מלאה, בלי לחזור על אותה פעמה', () => {
+      const p = make(toChunks(silent), null);
+      p.play();
+      render(p, 128 * 100);
+      p.setBeats(Array.from({ length: 40 }, (_, i) => 128 * 100 + 900 + i * 22050), 22050);
+      p.setMetronome(1);
+      p.strike(true);
+      const { l } = render(p, 128 * 500);
+      const at = onsets(l);
+      expect(at[0]).toBeLessThan(40);
+      expect(Math.abs(at[1] - 900 - 22050)).toBeLessThan(40);
+      expect(peak(l.subarray(0, 400))).toBeGreaterThan(0.4);
+    });
+
     it('ספירה לאחור: ארבע נקישות, והפעמה הראשונה בשיר ממשיכה אותן', () => {
       const p = make(toChunks(silent), null);
       p.setBeats(beats);

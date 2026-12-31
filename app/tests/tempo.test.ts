@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_RATE, detectTempo, LOW_CONFIDENCE, onsetEnvelope, shiftHalf, TapTempo, trackBeats } from '../src/dsp/tempo';
+import { ANALYSIS_RATE, detectTempo, LOW_CONFIDENCE, onsetEnvelope, alignBeats, shiftHalf, TapTempo, trackBeats } from '../src/dsp/tempo';
 import { add, chords, drumTrack, rng } from './synth';
 
 const SECONDS = 40;
@@ -79,5 +79,21 @@ describe('Tap Tempo', () => {
     let last: number | null = null;
     for (const x of [0, 500, 1000, 1500, 2500, 3000, 3500]) last = t.tap(x);
     expect(last).toBe(120);
+  });
+});
+
+describe('יישור הפעמות ללחיצה', () => {
+  const beats = Array.from({ length: 20 }, (_, i) => 0.3 + i * 0.5);
+  it('לחיצה בין פעמות מזיזה את כולן, והמרווחים נשמרים', () => {
+    for (const at of [5.0, 5.13, 5.45]) {
+      const moved = alignBeats(beats, at);
+      expect(Math.min(...moved.map((b) => Math.abs(b - at)))).toBeLessThan(1e-9);
+      expect(moved[0]).toBeGreaterThanOrEqual(0);
+      expect(moved[0]).toBeLessThan(0.5);
+      for (let i = 1; i < moved.length; i++) expect(moved[i] - moved[i - 1]).toBeCloseTo(0.5, 6);
+    }
+  });
+  it('לחיצה כמעט בדיוק על הפעמה לא משנה את הזיהוי', () => {
+    expect(alignBeats(beats, 5.33)).toBe(beats);
   });
 });

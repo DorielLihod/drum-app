@@ -300,6 +300,25 @@ export function shiftHalf(beats: number[]): number[] {
   return lead >= 0 ? [lead, ...mid] : mid;
 }
 
+/** הפרש שאדם לא מתכוון אליו: לחיצה כזו קרובה לפעמה היא אותה פעמה */
+const SAME_BEAT = 0.05;
+
+/**
+ * מזיז את הפעמות כך שאחת מהן תיפול בדיוק ב-at (שניות).
+ * לחיצה שממילא על הפעמה לא מזיזה כלום, כדי שהזיהוי, שמדויק יותר מיד, יישאר.
+ */
+export function alignBeats(beats: number[], at: number): number[] {
+  if (beats.length < 2) return beats;
+  const shift = beats.reduce((best, b) => (Math.abs(at - b) < Math.abs(best) ? at - b : best), Infinity);
+  const period = beats[1] - beats[0];
+  if (Math.abs(shift) <= SAME_BEAT || Math.abs(shift) > period) return beats;
+  const moved = beats.map((b) => b + shift).filter((b) => b >= 0);
+  // הזזה קדימה פותחת מקום לפעמה נוספת בהתחלה, והזזה אחורה בסוף
+  if (moved[0] >= period) moved.unshift(moved[0] - period);
+  if (shift < 0) moved.push(moved[moved.length - 1] + beats[beats.length - 1] - beats[beats.length - 2]);
+  return moved;
+}
+
 /** קצב מתוך הקשות. הפסקה של יותר משתי שניות מתחילה ספירה חדשה. */
 export class TapTempo {
   private taps: number[] = [];

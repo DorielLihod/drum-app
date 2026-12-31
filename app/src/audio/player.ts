@@ -8,7 +8,8 @@ export type ToWorklet =
   | { type: 'commit'; id: number; swap: boolean }
   | { type: 'seek'; position: number }
   | { type: 'drums' | 'master' | 'metronome'; gain: number }
-  | { type: 'beats'; beats: number[] }
+  | { type: 'beats'; beats: number[]; period: number }
+  | { type: 'strike'; now: boolean }
   | { type: 'play'; countIn: boolean }
   | { type: 'pause' | 'unload' };
 export interface FromWorklet { position: number; waiting: number; playing: boolean; time: number; ended: boolean }
@@ -23,6 +24,8 @@ export interface TrackSource {
 export class Player {
   onchange: () => void = () => {};
   playing = false;
+  /** המטרונום מנקש לבד, כשהשיר עומד */
+  ticking = false;
   length = 0;
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
@@ -32,6 +35,7 @@ export class Player {
   private loading: Promise<boolean> = Promise.resolve(false);
   private suspendTimer = 0;
   private beats: number[] = [];
+  private period = 0;
   private gains = { drums: 1, master: 1, metronome: 0 };
 
   private init(): Promise<AudioWorkletNode> {
@@ -56,13 +60,15 @@ export class Player {
       ctx.addEventListener('statechange', () => {
         if (this.playing && ctx.state !== 'running') {
           this.pause();
+        } else if (this.ticking && ctx.state !== 'running') {
+          this.stopTicking();
         }
       });
       this.node = node;
       this.send({ type: 'drums', gain: this.gains.drums });
       this.send({ type: 'master', gain: this.gains.master });
       this.send({ type: 'metronome', gain: this.gains.metronome });
-      this.send({ type: 'beats', beats: this.beats });
+      this.send({ type: 'beats', beats: this.beats, period: this.period });
       return node;
     })();
     this.ready.catch(() => { this.ready = null; });
@@ -86,6 +92,7 @@ export class Player {
     if (id !== this.loadId) return false;
     if (!swap) {
       this.playing = false;
+      this.ticking = false;
       this.send({ type: 'unload' });
       this.last = { position: 0, waiting: 0, playing: false, time: 0, ended: false };
       this.length = source.length;
@@ -106,6 +113,7 @@ export class Player {
   unload(): void {
     this.loadId++;
     this.pause();
+    this.ticking = false;
     this.send({ type: 'unload' });
     this.length = 0;
   }
@@ -119,6 +127,7 @@ export class Player {
     this.last = { ...this.last, time: this.ctx.currentTime, playing: true };
     if (this.last.position >= this.length) this.last.position = 0;
     this.playing = true;
+    this.ticking = false;
     this.send({ type: 'play', countIn });
     this.onchange();
   }
@@ -135,7 +144,7 @@ export class Player {
   private suspendSoon(): void {
     clearTimeout(this.suspendTimer);
     this.suspendTimer = window.setTimeout(() => {
-      if (!this.playing) void this.ctx?.suspend();
+      if (!this.playing && !this.ticking) void this.ctx?.suspend();
     }, 400);
   }
 
@@ -145,15 +154,41 @@ export class Player {
     this.send({ type: 'seek', position: p });
   }
 
+  /** הפעלת המטרונום. כשהשיר עומד הוא מנקש לבד, החל מעכשיו. now: להשמיע נקישה מיד גם כשהשיר מתנגן. */
+  async startMetronome(now: boolean): Promise<void> {
+    if (this.playing) return this.send({ type: 'strike', now });
+    clearTimeout(this.suspendTimer);
+    this.ticking = true;
+    const resumed = this.ctx?.resume();
+    if (!(await this.loading.catch(() => false)) || !this.length) { this.ticking = false; return; }
+    await (resumed ?? this.ctx?.resume());
+    if (!this.ticking || this.playing) return; // כובה, או שהשיר הופעל בינתיים
+    this.send({ type: 'strike', now: true });
+    this.onchange();
+  }
+
+  stopTicking(): void {
+    if (!this.ticking) return;
+    this.ticking = false;
+    this.send({ type: 'metronome', gain: 0 });
+    this.send({ type: 'metronome', gain: this.gains.metronome });
+    this.suspendSoon();
+    this.onchange();
+  }
+
+  /** ההשהיה בשניות בין הנגן לאוזן, לפי דיווח הדפדפן */
+  get outputLatency(): number { return this.ctx?.outputLatency || 0; }
+
   setGain(which: 'drums' | 'master' | 'metronome', gain: number): void {
     this.gains[which] = gain;
     this.send({ type: which, gain });
   }
 
   /** מיקומי הפעמות בשניות, למטרונום ולספירה לאחור */
-  setBeats(seconds: number[]): void {
+  setBeats(seconds: number[], bpm: number): void {
     this.beats = seconds.map((s) => Math.max(0, Math.round(s * SAMPLE_RATE)));
-    this.send({ type: 'beats', beats: this.beats });
+    this.period = (60 / bpm) * SAMPLE_RATE;
+    this.send({ type: 'beats', beats: this.beats, period: this.period });
   }
 
   /** המיקום הנוכחי בדגימות, לפי שעון האודיו */
