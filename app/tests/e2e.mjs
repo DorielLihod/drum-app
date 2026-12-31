@@ -260,6 +260,7 @@ try {
   await page.waitForSelector('#library[open]');
   assert.equal(await page.locator('#songs li').count(), 4);
   await opens('#library .pick-file');
+  assert.match(await text('#dropouts'), /לא נמדדו ניתוקי שמע/);
   await shot('library');
   await page.locator('#songs li.current .btn').click();
   await page.locator('#songs li.current .btn').click();

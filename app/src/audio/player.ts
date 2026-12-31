@@ -19,6 +19,14 @@ export interface TrackSource {
   read(part: 'base' | 'drums', index: number): Promise<StereoChunk>;
 }
 
+/**
+ * כמה שניות של שמע מוכנות מראש. עם 'playback' כרום באנדרואיד מכין רק כ-23ms, וכל עיכוב קצר
+ * בטלפון נשמע כקפיצה בשיר. המחיר: עצירה ושינוי עוצמה נשמעים באיחור של שבריר שנייה.
+ */
+const CUSHION = 0.1;
+
+interface PlaybackStats { underrunEvents: number; underrunDuration: number }
+
 /** הצד של ה-UI: יוצר את ה-AudioContext, מזרים אליו מקטעים ועוקב אחרי המיקום. */
 export class Player {
   onchange: () => void = () => {};
@@ -42,7 +50,7 @@ export class Player {
       // באייפון: ניגון שלא מושתק על ידי מתג השקט
       const session = (navigator as { audioSession?: { type: string } }).audioSession;
       if (session) session.type = 'playback';
-      const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'playback' });
+      const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: CUSHION });
       this.ctx = ctx;
       await ctx.audioWorklet.addModule(workletUrl);
       const node = new AudioWorkletNode(ctx, 'drum-player', { numberOfInputs: 0, outputChannelCount: [2] });
@@ -144,7 +152,7 @@ export class Player {
     clearTimeout(this.suspendTimer);
     this.suspendTimer = window.setTimeout(() => {
       if (!this.playing && !this.ticking) void this.ctx?.suspend();
-    }, 400);
+    }, 1000);
   }
 
   seek(position: number): void {
@@ -173,6 +181,15 @@ export class Player {
     this.send({ type: 'metronome', gain: this.gains.metronome });
     this.suspendSoon();
     this.onchange();
+  }
+
+  /** ההשהיה בשניות בין הנגן לאוזן, לפי דיווח הדפדפן */
+  get outputLatency(): number { return this.ctx?.outputLatency || 0; }
+
+  /** כמה פעמים השמע לא היה מוכן בזמן, לפי הדפדפן. null כשהדפדפן לא מודד. */
+  get dropouts(): number | null {
+    const stats = (this.ctx as unknown as { playbackStats?: PlaybackStats } | null)?.playbackStats;
+    return stats ? stats.underrunEvents : null;
   }
 
   setGain(which: 'drums' | 'master' | 'metronome', gain: number): void {

@@ -248,7 +248,7 @@ function frame(): void {
     $('wave').setAttribute('aria-valuenow', String(Math.round(wave.shown * 100)));
     $('wave').setAttribute('aria-valuetext', text);
   }
-  $('bpm').classList.toggle('beat', player.playing && onBeat(at - latencyMs / 1000));
+  $('bpm').classList.toggle('beat', player.playing && onBeat(at - player.outputLatency - latencyMs / 1000));
 }
 
 /** האם עברו פחות מ-100ms מאז הפעמה האחרונה */
@@ -357,7 +357,7 @@ function renderLatency(): void {
   input('latency').value = String(latencyMs);
 }
 input('latency').addEventListener('input', () => { latencyMs = Number(input('latency').value); renderLatency(); });
-input('latency').addEventListener('change', () => void setSetting('latency', latencyMs));
+input('latency').addEventListener('change', () => void setSetting('latency-extra', latencyMs));
 
 // ---------- רשימת שירים ----------
 
@@ -493,13 +493,39 @@ async function removeSong(id: string): Promise<void> {
   await deleteSong(id);
   void pump();
 }
-$('open-library').addEventListener('click', async () => { await renderLibrary(); $<HTMLDialogElement>('library').showModal(); });
+
+// ---------- ניתוקי שמע ----------
+
+let dropouts = 0;
+let lastDropout = '';
+let counted: number | null = null;
+let steadySince = 0;
+/** סופר רק ניתוקים באמצע ניגון רציף. בהפעלה ובעצירה הדפדפן מדווח עליהם גם כשהכול תקין. */
+setInterval(() => {
+  const now = player.dropouts;
+  if (!player.playing) steadySince = 0;
+  else {
+    steadySince ||= performance.now();
+    if (now !== null && counted !== null && now > counted && performance.now() - steadySince > 2500) {
+      dropouts += now - counted;
+      lastDropout = `${song?.name ?? ''}, ${clock(player.position / SAMPLE_RATE)}`;
+    }
+  }
+  counted = now;
+}, 1000);
+
+function renderDropouts(): void {
+  $('dropouts').hidden = player.dropouts === null;
+  $('dropouts').textContent = dropouts ? `ניתוקי שמע מאז הפתיחה: ${dropouts}. האחרון: ${lastDropout}` : 'לא נמדדו ניתוקי שמע מאז הפתיחה.';
+}
+
+$('open-library').addEventListener('click', async () => { renderDropouts(); await renderLibrary(); $<HTMLDialogElement>('library').showModal(); });
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog')!.close());
 
 // ---------- הפעלה ----------
 
 async function start(): Promise<void> {
-  latencyMs = await getSetting('latency', 0);
+  latencyMs = await getSetting('latency-extra', 0);
   renderLatency();
   const master = await getSetting('master', 100);
   input('master').value = String(master);

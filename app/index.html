@@ -97,6 +97,7 @@
     <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
     <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
     <ul id="songs" class="songs"></ul>
+    <p id="dropouts" class="note" hidden></p>
   </dialog>
 
   <dialog id="drive" aria-labelledby="drive-title">
@@ -119,8 +120,8 @@
     <button id="shift" class="btn">המטרונום נופל בין הפעמות? הזזה בחצי</button>
     <button id="count-in" class="btn" aria-pressed="false"></button>
     <label for="latency">השהיית הבהוב הפעמה: <span id="latency-value" dir="ltr"></span></label>
-    <input id="latency" type="range" min="0" max="600" step="10" dir="ltr" />
-    <p class="note">בבלוטוס הצליל מגיע באיחור. מנגנים שיר ומזיזים עד שההבהוב של ה-BPM נופל על מה ששומעים. זה לא משנה את הצליל.</p>
+    <input id="latency" type="range" min="-300" max="600" step="10" dir="ltr" />
+    <p class="note">ההבהוב מתחשב לבד בהשהיה שהטלפון מדווח עליה. אם הוא עדיין לא מדויק, למשל בבלוטוס, מנגנים שיר ומזיזים עד שההבהוב של ה-BPM נופל על מה ששומעים. זה לא משנה את הצליל.</p>
   </dialog>
 
   <div id="busy" role="status" hidden><div class="spinner"></div><span id="busy-text"></span></div>

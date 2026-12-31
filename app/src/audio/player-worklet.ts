@@ -58,7 +58,7 @@ class PlayerProcessor extends AudioWorkletProcessor {
   process(_in: Float32Array[][], outputs: Float32Array[][]): boolean {
     const [l, r] = outputs[0];
     const ended = this.core.process(l, r ?? new Float32Array(l.length));
-    if (ended || (this.core.playing && ++this.blocks % 16 === 0)) this.report(ended);
+    if (ended || (this.core.playing && ++this.blocks % 64 === 0)) this.report(ended);
     return true;
   }
 }
