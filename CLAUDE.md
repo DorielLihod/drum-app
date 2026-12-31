@@ -26,7 +26,7 @@ PWA בעברית לתרגול תופים: טעינת שיר, BPM, הנמכת ה�
 - `app/src/dsp/`: FFT, חציון נע, HPSS, זיהוי BPM ומעקב פעמות
 - `app/src/workers/`: Worker לזיהוי ולהפרדה
 - `app/src/storage/db.ts`: IndexedDB
-- `app/src/drive.ts`: רשימה והורדה מ-Google Drive. נבדק ב-e2e עם Google מדומה, כשה-build נעשה עם `VITE_GOOGLE_CLIENT_ID=test`
+- `app/src/drive.ts`: רשימה והורדה מ-Google Drive. נבדק ב-e2e עם Google מדומה
 - `app/src/ui/`, `app/src/main.ts`, `app/index.html`: הממשק
 - `app/tests/`: בדיקות יחידה ו-`e2e.mjs`
 
