@@ -392,11 +392,15 @@ try {
   await ctx.route('https://www.youtube.com/iframe_api', (r) => (online ? r.fulfill({ contentType: 'text/javascript', body: `
     window.YT = { Player: class {
       constructor(el, o) {
-        window.yt = o; window.alive = (window.alive || 0) + 1;
+        window.vid = this; this.st = 5; this.v = 0; this.t = 0; window.yt = o; window.alive = (window.alive || 0) + 1;
         this.f = document.createElement('iframe'); this.f.width = o.width; this.f.height = o.height; el.replaceWith(this.f);
         setTimeout(() => o.videoId === 'blocked0000' ? o.events.onError({ data: 150 }) : o.events.onReady({ target: this }), 50);
       }
       getVideoData() { return { title: 'קליפ בדיקה ' + 'עם שם ארוך מאוד '.repeat(6) }; }
+      set(st, v) { this.v = v ?? this.getCurrentTime(); this.t = performance.now(); this.st = st; }
+      getCurrentTime() { return this.st === 1 ? this.v + (performance.now() - this.t) / 1000 : this.v; }
+      getPlayerState() { return this.st; }
+      getPlaybackRate() { return 1; }
       destroy() { window.alive--; this.f.remove(); }
     } };
     setTimeout(() => window.onYouTubeIframeAPIReady(), 10);` }) : r.abort()));
@@ -430,6 +434,40 @@ try {
   for (let i = 0; i < 6; i++) { await page.locator('#video-tap').dispatchEvent('pointerdown'); await page.waitForTimeout(500); }
   const videoBpm = Number(await text('#video-bpm'));
   assert.ok(videoBpm > 100 && videoBpm < 122, `הקשה: ${videoBpm}`);
+  assert.ok(await page.locator('#video-shift').isDisabled(), 'הקשה כשהסרטון עומד לא קובעת מקום');
+  // סרטון מתנגן: ההקשות קובעות את הפעמות, והנקישות ממשיכות גם אחרי מעבר ונעצרות עם הסרטון
+  await page.evaluate(() => {
+    window.clicks = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (at) { window.clicks.push(at); start.call(this, at); };
+    window.vid.set(1, 10);
+  });
+  await page.waitForTimeout(1200);
+  for (let i = 0; i < 8; i++) { await page.locator('#video-tap').dispatchEvent('pointerdown'); await page.waitForTimeout(500); }
+  const clicks = () => page.evaluate(() => window.clicks.splice(0));
+  assert.equal((await clicks()).length, 0, 'נקישות בזמן ההקשה');
+  await page.waitForTimeout(4500);
+  const steady = await clicks();
+  assert.ok(steady.length >= 5 && steady.length <= 10, `נקישות: ${steady.length}`);
+  const gaps = steady.slice(1).map((c, i) => c - steady[i]);
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.03, `מרווחים: ${gaps}`);
+  await page.evaluate(() => window.vid.set(1, 100));
+  await page.waitForTimeout(3000);
+  assert.ok((await clicks()).length >= 3, 'אין נקישות אחרי מעבר');
+  await page.evaluate(() => window.vid.set(2));
+  await page.waitForTimeout(300);
+  await clicks();
+  await page.waitForTimeout(1500);
+  assert.equal((await clicks()).length, 0, 'נקישות כשהסרטון עצור');
+  await page.click('#video-later');
+  assert.equal(await text('#video-nudge'), '10 ms');
+  await page.click('#video-metronome');
+  await page.evaluate(() => window.vid.set(1));
+  await page.waitForTimeout(1800);
+  assert.equal((await clicks()).length, 0, 'המטרונום כבוי ועדיין נשמע');
+  await page.click('#video-metronome');
+  await page.evaluate(() => window.vid.set(2));
+  const kept = Number(await text('#video-bpm'));
   const view = page.viewportSize();
   for (const [name, width, height] of [['video', 393, 780], ['video-landscape', 800, 360], ['video-small', 360, 600]]) {
     await page.setViewportSize({ width, height });
@@ -455,7 +493,11 @@ try {
   assert.ok(await page.evaluate(() => { const d = document.getElementById('videos'); return d.scrollWidth <= d.clientWidth; }), 'שם ארוך מרחיב את הרשימה');
   await page.click('#video-list .pick');
   await page.waitForFunction(() => window.yt?.videoId === 'dQw4w9WgXcQ');
-  assert.equal(Number(await text('#video-bpm')), videoBpm);
+  assert.equal(Number(await text('#video-bpm')), kept);
+  assert.ok(await page.locator('#video-shift').isEnabled(), 'הפעמות לא נשמרו');
+  assert.equal(await text('#video-nudge'), '10 ms');
+  await page.click('#video-reset');
+  assert.equal(await text('#video-bpm'), '–');
   await page.click('#video-close');
   await page.click('#open-library');
   await page.tap('#library .open-videos');
@@ -463,7 +505,7 @@ try {
   await page.click('#video-list .btn');
   assert.equal(await page.locator('#video-list li').count(), 0);
   await page.click('#videos [data-close]');
-  step('יוטיוב (מדומה): קישור שגוי, בלי אינטרנט, סרטון חסום, הקשת קצב, שמירה ומחיקה');
+  step('יוטיוב (מדומה): קישור שגוי, בלי אינטרנט, סרטון חסום, מטרונום לפי הקשה, שמירה ומחיקה');
 
   // שיר שנשמר בגרסה קודמת, עם פעמות שזזו: בפתיחה הן מחושבות מחדש
   const stored = (change) => page.evaluate((change) => new Promise((done, fail) => {

@@ -9,7 +9,7 @@ export interface Track {
 }
 
 /** נקישת מטרונום קצרה, שנשמעת היטב מעל שיר */
-function makeClick(sampleRate: number): Float32Array {
+export function makeClick(sampleRate: number): Float32Array {
   const n = Math.round(0.04 * sampleRate);
   return Float32Array.from({ length: n }, (_, i) => {
     const t = i / sampleRate;

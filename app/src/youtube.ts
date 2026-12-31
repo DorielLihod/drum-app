@@ -1,9 +1,16 @@
 /**
  * הנגן המוטמע הרשמי של יוטיוב (IFrame Player API). רק ניגון: לא מורידים ולא מחלצים את השמע,
- * ולכן אין כאן שליטה בתופים, זיהוי קצב או מטרונום מסונכרן.
+ * ולכן אין כאן שליטה בתופים או זיהוי קצב. המטרונום נקבע בהקשה ורץ לפי הזמן שהנגן מדווח.
  */
+import type { Anchor } from './dsp/tap-grid';
 
-export interface Video { id: string; name: string; bpm: number | null }
+export interface Video {
+  id: string;
+  name: string;
+  bpm: number | null;
+  /** איפה הקישו בסרטון, והקצב שם */
+  anchors?: Anchor[];
+}
 
 export class VideoError extends Error {}
 
@@ -26,6 +33,9 @@ export function videoId(text: string): string | null {
 
 export interface YouTubePlayer {
   destroy(): void;
+  getCurrentTime(): number;
+  getPlaybackRate(): number;
+  getPlayerState(): number;
   /** לא מתועד רשמית, ולכן לא מניחים שהוא קיים */
   getVideoData?(): { title?: string };
 }
@@ -66,7 +76,7 @@ const errorText = (code: number): string =>
   : `יוטיוב לא הצליח לנגן את הסרטון (שגיאה ${code}).`;
 
 export async function openPlayer(el: HTMLElement, id: string, on: {
-  ready(title: string | null): void; playing(on: boolean): void; error(text: string): void;
+  ready(title: string | null, player: YouTubePlayer): void; playing(on: boolean): void; error(text: string): void;
 }): Promise<YouTubePlayer> {
   const { Player } = await loadApi();
   return new Player(el, {
@@ -75,7 +85,7 @@ export async function openPlayer(el: HTMLElement, id: string, on: {
     videoId: id,
     playerVars: { playsinline: 1, rel: 0, hl: 'he', origin: location.origin },
     events: {
-      onReady: (e) => on.ready(e.target.getVideoData?.().title || null),
+      onReady: (e) => on.ready(e.target.getVideoData?.().title || null, e.target),
       onStateChange: (e) => on.playing(e.data === 1 || e.data === 3), // מנגן או טוען
       onError: (e) => { on.playing(false); on.error(errorText(e.data)); },
     },

@@ -82,7 +82,7 @@ header { display: flex; align-items: center; gap: 8px; min-height: 52px; }
 #play svg { width: 48px; height: 48px; fill: currentColor; display: block; margin: auto; }
 #master-box { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 16px; font-size: 16px; }
 #metronome { touch-action: none; }
-#master, #metro-volume, #latency, #speed { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
+#master, #metro-volume, #latency, #speed, #video-volume { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
 
 dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 18px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
 dialog[open] { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -114,13 +114,18 @@ body.watching > header, body.watching > #empty, body.watching > #player { displa
 /* יוטיוב דורש לפחות 200 על 200 פיקסלים, בלי שום דבר מעל הנגן */
 #video-frame { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
 #video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
-#video-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#video-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#video-side > * { flex: none; }
+#video-side .pair .btn { padding: 0 6px; }
+#video-metronome { min-height: 64px; font-size: 20px; }
+#video-metronome[aria-pressed='true'] { background: var(--brass); border-color: var(--brass); color: var(--bg); }
+#video-bpm.beat { color: var(--brass); }
 #video-error { color: var(--brass); font-weight: 600; }
 #video-error:empty, #video-note:empty { display: none; }
 .warning { color: var(--bg); background: var(--brass); border-radius: 10px; padding: 6px 12px; font-size: 16px; font-weight: 600; text-align: center; }
-#video-tempo { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-#video-bpm { font-size: min(26vw, 13vh); line-height: .95; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
-#video-tap { min-height: 110px; touch-action: none; }
+#video-tempo { display: flex; align-items: baseline; justify-content: center; gap: 10px; direction: ltr; }
+#video-bpm { font-size: min(24vw, 11vh); line-height: .95; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+#video-tap { min-height: 96px; touch-action: none; }
 #video-form { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 #video-link { font: inherit; min-width: 0; min-height: 52px; padding: 0 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; user-select: text; -webkit-user-select: text; }
 
