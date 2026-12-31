@@ -101,10 +101,12 @@
       <p id="video-error" role="alert"></p>
       <p class="warning">בסרטון אין שליטה בתופים.</p>
       <div id="video-tempo"><span id="video-bpm" dir="ltr">–</span><span class="unit" id="video-unit">BPM</span></div>
-      <button id="video-tap" class="btn big">הקישו כאן בקצב</button>
+      <button id="video-listen" class="btn big">זיהוי קצב בהאזנה</button>
       <button id="video-metronome" class="btn" aria-pressed="true">מטרונום</button>
       <p id="video-help" class="note" role="status"></p>
-      <div class="pair"><button id="video-shift" class="btn">הזזה בחצי פעמה</button><button id="video-reset" class="btn">מחיקת ההקשות</button></div>
+      <div id="video-octave" class="pair" dir="ltr" hidden><button id="video-half" class="btn">÷2</button><button id="video-double" class="btn">×2</button></div>
+      <button id="video-tap" class="btn big">הקישו כאן בקצב</button>
+      <div class="pair"><button id="video-shift" class="btn">הזזה בחצי פעמה</button><button id="video-reset" class="btn">מחיקת הקצב</button></div>
       <div class="row"><span>כיוון הנקישה</span><output id="video-nudge" dir="ltr">0 ms</output></div>
       <div class="pair"><button id="video-earlier" class="btn">מוקדם יותר</button><button id="video-later" class="btn">מאוחר יותר</button></div>
       <label for="video-volume">עוצמת מטרונום</label>
@@ -114,7 +116,7 @@
 
   <dialog id="videos" aria-labelledby="videos-title">
     <div class="row"><h2 id="videos-title">סרטוני יוטיוב</h2><button class="btn" data-close>סגירה</button></div>
-    <p class="note">הסרטון מתנגן בנגן של יוטיוב וצריך אינטרנט. אי אפשר להנמיך בו את התופים. מקישים בקצב, והמטרונום ממשיך לפי ההקשות.</p>
+    <p class="note">הסרטון מתנגן בנגן של יוטיוב וצריך אינטרנט. אי אפשר להנמיך בו את התופים. את הקצב מזהים בהאזנה דרך המיקרופון, או בהקשה.</p>
     <form id="video-form" novalidate>
       <input id="video-link" type="url" dir="ltr" autocomplete="off" placeholder="https://youtu.be/…" aria-label="קישור לסרטון" />
       <button class="btn primary">פתיחה</button>

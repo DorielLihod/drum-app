@@ -22,6 +22,7 @@ export class TapGrid {
 
   constructor(public anchors: Anchor[] = []) {}
 
+  get empty(): boolean { return !this.anchors.length; }
   get count(): number { return this.taps.length; }
 
   /** הקשה בזמן נתון בסרטון. true כשיש מספיק הקשות כדי לקבוע קצב. */

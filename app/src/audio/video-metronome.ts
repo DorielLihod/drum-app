@@ -1,6 +1,9 @@
-import type { TapGrid } from '../dsp/tap-grid';
+import { ANALYSIS_RATE } from '../dsp/tempo';
 import { makeClick } from './player-core';
 import { VideoClock } from './video-clock';
+
+/** הפעמות בזמן של הסרטון */
+export interface VideoBeats { readonly empty: boolean; next(time: number): number }
 
 export interface VideoTime { getCurrentTime(): number; getPlaybackRate(): number; getPlayerState(): number }
 
@@ -17,6 +20,8 @@ export class VideoMetronome {
   nudge = 0;
   volume = 0.7;
   on = false;
+  /** בזמן האזנה למיקרופון הנקישות היו נשמעות כחלק מהשיר */
+  muted = false;
   /** בזמן הקשה הנקישות שותקות, כדי שההקשה תהיה לפי השיר ולא לפיהן */
   quietUntil = 0;
   readonly clock = new VideoClock();
@@ -32,12 +37,12 @@ export class VideoMetronome {
   private seen = 0;
   private heard: number[] = [];
 
-  constructor(private readonly grid: () => TapGrid) {}
+  constructor(private readonly grid: () => VideoBeats) {}
 
   /** חייב לרוץ מתוך לחיצה, אחרת הדפדפן לא מתיר צליל */
   wake(): void {
     if (!this.ctx) {
-      this.ctx = new AudioContext({ latencyHint: 0.1 });
+      this.ctx = new AudioContext({ latencyHint: 0.1, sampleRate: ANALYSIS_RATE });
       this.gain = this.ctx.createGain();
       this.gain.connect(this.ctx.destination);
       const shape = makeClick(this.ctx.sampleRate);
@@ -48,18 +53,44 @@ export class VideoMetronome {
   }
 
   attach(video: VideoTime): void {
-    this.detach();
+    this.release();
     this.video = video;
     this.timer = window.setInterval(() => this.step(), EVERY);
   }
 
   detach(): void {
+    this.release();
+    void this.ctx?.suspend();
+  }
+
+  private release(): void {
     clearInterval(this.timer);
     this.video = null;
     this.clock.reset();
     this.cancel();
     this.heard = [];
-    void this.ctx?.suspend();
+  }
+
+  get context(): AudioContext | null { return this.ctx; }
+
+  /** נקישות בודדות, למדידת הזמן שעובר עד שהמיקרופון שומע את הרמקול */
+  probe(times: number[]): Float32Array {
+    for (const at of times) {
+      const node = this.ctx!.createBufferSource();
+      node.buffer = this.click;
+      node.connect(this.ctx!.destination);
+      node.start(at);
+    }
+    return this.click!.getChannelData(0);
+  }
+
+  /**
+   * הזמן בסרטון שנקישה שתוזמנה לרגע נתון תישמע יחד איתו. זה בדיוק ההפך מהתזמון ב-step,
+   * ולכן מה שנמדד כאן יושב נכון גם אם הדפדפן מדווח לא נכון על ההשהיות. null כשאין זמן יציב.
+   */
+  videoTime(audio: number): number | null {
+    const toAudio = this.offset();
+    return toAudio === null || !this.clock.locked ? null : this.clock.at(audio - toAudio);
   }
 
   /** הנקישות שכבר תוזמנו מבוטלות ומחושבות מחדש, למשל אחרי שינוי בקצב */
@@ -79,7 +110,7 @@ export class VideoMetronome {
     this.pending = this.pending.filter((p) => p.at > this.ctx!.currentTime - 1);
     this.gain!.gain.value = this.volume;
     const grid = this.grid();
-    if (!this.on || !this.clock.locked || !grid.anchors.length || now < this.quietUntil) { this.cancel(); return; }
+    if (!this.on || this.muted || !this.clock.locked || grid.empty || now < this.quietUntil) { this.cancel(); return; }
     const toAudio = this.offset();
     if (toAudio === null) return;
     const earliest = this.ctx.currentTime + 0.01;

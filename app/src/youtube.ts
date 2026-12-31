@@ -10,6 +10,8 @@ export interface Video {
   bpm: number | null;
   /** איפה הקישו בסרטון, והקצב שם */
   anchors?: Anchor[];
+  /** פעמות שזוהו בהאזנה, בשניות. קודמות להקשות */
+  beats?: number[];
 }
 
 export class VideoError extends Error {}
@@ -36,6 +38,8 @@ export interface YouTubePlayer {
   getCurrentTime(): number;
   getPlaybackRate(): number;
   getPlayerState(): number;
+  playVideo(): void;
+  pauseVideo(): void;
   /** לא מתועד רשמית, ולכן לא מניחים שהוא קיים */
   getVideoData?(): { title?: string };
 }
@@ -76,7 +80,7 @@ const errorText = (code: number): string =>
   : `יוטיוב לא הצליח לנגן את הסרטון (שגיאה ${code}).`;
 
 export async function openPlayer(el: HTMLElement, id: string, on: {
-  ready(title: string | null, player: YouTubePlayer): void; playing(on: boolean): void; error(text: string): void;
+  ready(title: string | null, player: YouTubePlayer): void; playing(on: boolean): void; ended(): void; error(text: string): void;
 }): Promise<YouTubePlayer> {
   const { Player } = await loadApi();
   return new Player(el, {
@@ -86,7 +90,10 @@ export async function openPlayer(el: HTMLElement, id: string, on: {
     playerVars: { playsinline: 1, rel: 0, hl: 'he', origin: location.origin },
     events: {
       onReady: (e) => on.ready(e.target.getVideoData?.().title || null, e.target),
-      onStateChange: (e) => on.playing(e.data === 1 || e.data === 3), // מנגן או טוען
+      onStateChange: (e) => {
+        on.playing(e.data === 1 || e.data === 3); // מנגן או טוען
+        if (e.data === 0) on.ended();
+      },
       onError: (e) => { on.playing(false); on.error(errorText(e.data)); },
     },
   });

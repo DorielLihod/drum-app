@@ -1,6 +1,8 @@
 import { VideoMetronome } from '../audio/video-metronome';
+import { ListenError, VideoListener } from '../audio/video-listener';
+import { BeatList } from '../dsp/beat-list';
 import { TAP_GAP, TapGrid } from '../dsp/tap-grid';
-import { TapTempo } from '../dsp/tempo';
+import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, TapTempo } from '../dsp/tempo';
 import { openPlayer, VideoError, videoId, type Video, type YouTubePlayer } from '../youtube';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -22,7 +24,12 @@ export class VideoScreen {
   /** הקשה כשהסרטון עומד: רק BPM, בלי מקום בסרטון */
   private taps = new TapTempo();
   private grid = new TapGrid();
-  private metronome = new VideoMetronome(() => this.grid);
+  private metronome = new VideoMetronome(() => this.beats ?? this.grid);
+  /** פעמות שזוהו בהאזנה. כשיש כאלה הן קובעות, ולא ההקשות */
+  private beats: BeatList | null = null;
+  private listener: VideoListener | null = null;
+  private stage = '';
+  private unsure = false;
   private tapReset = 0;
   /** מתקדם בכל פתיחה וסגירה, כדי שתשובה מאוחרת של יוטיוב לא תשפיע על מסך אחר */
   private turn = 0;
@@ -44,7 +51,6 @@ export class VideoScreen {
     const m = this.metronome;
     m.on = localStorage.getItem('video-metronome') !== '0';
     m.volume = Number(localStorage.getItem('video-volume') ?? 70) / 100;
-    m.nudge = Number(localStorage.getItem('video-nudge') ?? 0) / 1000;
     $('video-metronome').addEventListener('click', () => {
       m.on = !m.on;
       m.wake();
@@ -59,13 +65,21 @@ export class VideoScreen {
         const ms = Math.min(400, Math.max(-400, Math.round(m.nudge * 1000) + by));
         m.nudge = ms / 1000;
         m.refresh();
-        localStorage.setItem('video-nudge', String(ms));
+        localStorage.setItem(this.nudgeKey, String(ms));
         this.render();
       });
     }
-    $('video-shift').addEventListener('click', () => { this.grid.shiftHalf(); this.keepGrid(); });
+    $('video-listen').addEventListener('click', () => void (this.listener ? this.stopListening() : this.listen()));
+    $('video-shift').addEventListener('click', () => {
+      if (this.beats) this.keepBeats((b) => b.shiftHalf());
+      else { this.grid.shiftHalf(); this.keepGrid(); }
+    });
+    $('video-half').addEventListener('click', () => { if (this.beats && this.beats.bpm / 2 >= MIN_BPM) this.keepBeats((b) => b.halve()); });
+    $('video-double').addEventListener('click', () => { if (this.beats && this.beats.bpm * 2 <= MAX_BPM) this.keepBeats((b) => b.double()); });
     $('video-reset').addEventListener('click', () => {
       this.grid.clear();
+      this.beats = null;
+      this.unsure = false;
       this.update({ bpm: null });
       this.keepGrid();
     });
@@ -74,13 +88,83 @@ export class VideoScreen {
     const flash = (): void => {
       requestAnimationFrame(flash);
       if (!this.current) return;
+      if (this.listener) this.renderListening();
       const at = m.clock.at(performance.now() / 1000);
-      $('video-bpm').classList.toggle('beat', m.clock.locked && this.grid.anchors.length > 0 && this.grid.next(at - 0.1) <= at);
+      $('video-bpm').classList.toggle('beat', m.clock.locked && !this.active.empty && this.active.next(at - 0.1) <= at);
     };
     requestAnimationFrame(flash);
   }
 
+  private get active(): BeatList | TapGrid { return this.beats ?? this.grid; }
+
+  /** בהקשה הכיוון מתקן את היד, ובהאזנה רק את הבלוטוס. לכן הם נשמרים בנפרד. */
+  private get nudgeKey(): string { return this.beats ? 'video-nudge-heard' : 'video-nudge'; }
+
+  private async listen(): Promise<void> {
+    const { player, metronome, turn } = this;
+    if (!player) return;
+    metronome.wake();
+    const listener = new VideoListener(metronome);
+    this.listener = listener;
+    metronome.muted = true;
+    $('video-error').textContent = '';
+    this.stage = 'מבקש את המיקרופון…';
+    this.render();
+    listener.onresult = (r) => {
+      if (turn !== this.turn) return;
+      this.beats = new BeatList(r.beats);
+      this.unsure = r.confidence < LOW_CONFIDENCE;
+      this.keepBeats();
+    };
+    try {
+      await listener.start(async () => {
+        this.stage = 'בודק שהמיקרופון שומע את הרמקול. יישמעו כמה נקישות…';
+        player.pauseVideo();
+        await new Promise((r) => setTimeout(r, 600));
+      });
+      if (this.listener !== listener) return;
+      this.stage = '';
+      player.playVideo();
+    } catch (e) {
+      if (this.listener !== listener) return;
+      console.error(e);
+      await this.stopListening();
+      $('video-error').textContent = e instanceof ListenError ? e.message : 'משהו השתבש בהאזנה. אפשר לנסות שוב.';
+    }
+  }
+
+  private async stopListening(): Promise<void> {
+    const { listener } = this;
+    this.listener = null;
+    await listener?.stop();
+    if (this.listener) return; // בינתיים התחילה האזנה חדשה
+    this.metronome.muted = false;
+    if (this.current) this.render();
+  }
+
+  private renderListening(): void {
+    const { seconds } = this.listener!;
+    const { locked, speed } = this.metronome.clock;
+    const text = this.stage
+      || (speed !== 1 ? 'ההאזנה עובדת רק במהירות רגילה. צריך להחזיר את הסרטון ל-1.'
+        : !locked ? 'מחכה לסרטון. אם הוא לא מתנגן, מפעילים אותו בנגן.'
+        : this.beats ? 'כבר יש קצב. אפשר לעצור, אבל האזנה עד סוף השיר מדויקת יותר.'
+        : seconds > 25 ? 'עדיין לא נמצא קצב ברור. ממשיך להאזין.'
+        : 'מאזין. משאירים את הטלפון בשקט, בלי לתופף.');
+    if ($('video-help').textContent !== text) $('video-help').textContent = text;
+    const button = `עצירת ההאזנה · ${Math.floor(seconds)} שניות`;
+    if ($('video-listen').textContent !== button) $('video-listen').textContent = button;
+  }
+
+  private keepBeats(change: (b: BeatList) => void = () => {}): void {
+    const b = this.beats!;
+    change(b);
+    this.metronome.refresh();
+    this.update({ bpm: Math.round(b.bpm * 10) / 10, beats: b.beats.map((t) => Math.round(t * 1000) / 1000) });
+  }
+
   private tap(ms: number): void {
+    if (this.listener) return;
     const { clock } = this.metronome;
     let enough: boolean;
     let count: number;
@@ -88,12 +172,16 @@ export class VideoScreen {
       this.metronome.quietUntil = ms / 1000 + 1.5;
       enough = this.grid.tap(clock.at(ms / 1000));
       count = this.grid.count;
-      if (enough) this.keepGrid();
+      if (enough) {
+        this.beats = null;
+        this.unsure = false;
+        this.keepGrid();
+      }
     } else {
       const bpm = this.taps.tap(ms);
       enough = bpm !== null;
       count = this.taps.count;
-      if (bpm && !this.grid.anchors.length) this.update({ bpm });
+      if (bpm && this.active.empty) this.update({ bpm });
     }
     $('video-tap').textContent = enough ? `${count} הקשות` : `עוד ${4 - count}…`;
     clearTimeout(this.tapReset);
@@ -104,7 +192,7 @@ export class VideoScreen {
     this.metronome.refresh();
     const { anchors } = this.grid;
     const bpm = anchors.length ? Math.round(this.grid.bpm(anchors[anchors.length - 1].at)! * 10) / 10 : this.current?.bpm ?? null;
-    this.update({ bpm, anchors });
+    this.update({ bpm, anchors, beats: this.beats?.beats });
   }
 
   private showList(): void {
@@ -160,14 +248,21 @@ export class VideoScreen {
     $('video-title').textContent = this.current?.name ?? '';
     $('video-bpm').textContent = this.current?.bpm ? String(this.current.bpm) : '–';
     const m = this.metronome;
-    const tapped = this.grid.anchors.length > 0;
+    const known = !this.active.empty;
+    m.nudge = Number(localStorage.getItem(this.nudgeKey) ?? 0) / 1000;
     $('video-metronome').setAttribute('aria-pressed', String(m.on));
     $('video-metronome').textContent = m.on ? 'מטרונום: פועל' : 'מטרונום: כבוי';
     $('video-nudge').textContent = `${Math.round(m.nudge * 1000)} ms`;
-    for (const id of ['video-shift', 'video-reset']) $<HTMLButtonElement>(id).disabled = !tapped;
-    $('video-help').textContent = tapped
-      ? 'הנקישות מתחילות כשמפסיקים להקיש. אם הן מתרחקות מהשיר בהמשך, מקישים שוב באותו מקום וזה מתדייק.'
-      : 'מפעילים את הסרטון ומקישים עם השיר, לפחות 16 פעמים. אחר כך המטרונום ממשיך לבד.';
+    for (const id of ['video-shift', 'video-reset']) $<HTMLButtonElement>(id).disabled = !known || !!this.listener;
+    $('video-octave').hidden = !this.beats;
+    for (const id of ['video-half', 'video-double', 'video-tap']) $<HTMLButtonElement>(id).disabled = !!this.listener;
+    $('video-listen').classList.toggle('primary', !known || !!this.listener);
+    if (this.listener) return this.renderListening();
+    $('video-listen').textContent = known ? 'זיהוי קצב מחדש' : 'זיהוי קצב בהאזנה';
+    $('video-help').textContent = this.unsure ? 'הזיהוי לא בטוח. אם הנקישות לא יושבות על השיר, כדאי להאזין לקטע ארוך יותר.'
+      : this.beats ? 'הקצב זוהה. אם הנקישות נופלות בין הפעמות, לוחצים "הזזה בחצי פעמה".'
+      : known ? 'הנקישות מתחילות כשמפסיקים להקיש. אם הן מתרחקות מהשיר בהמשך, מקישים שוב באותו מקום וזה מתדייק.'
+      : 'מנתקים בלוטוס ואוזניות, והטלפון מאזין לסרטון מהרמקול. שום הקלטה לא נשמרת. אפשר גם להקיש את הקצב ביד.';
   }
 
   private async open(video: Video): Promise<void> {
@@ -175,6 +270,8 @@ export class VideoScreen {
     this.current = video;
     this.taps = new TapTempo();
     this.grid = new TapGrid(video.anchors ?? []);
+    this.beats = video.beats ? new BeatList(video.beats) : null;
+    this.unsure = false;
     this.metronome.wake(); // הפתיחה היא לחיצה, ואחריה אפשר ללחוץ רק בנגן של יוטיוב
     $('video-tap').textContent = TAP;
     $<HTMLDialogElement>('videos').close();
@@ -194,6 +291,7 @@ export class VideoScreen {
           this.metronome.attach(player);
         },
         playing: (on) => { if (turn === this.turn) this.onplaying(on); },
+        ended: () => { if (turn === this.turn && this.listener && !this.stage) void this.stopListening(); },
         error: (text) => { if (turn === this.turn) $('video-error').textContent = text; },
       });
       if (turn === this.turn) this.player = player;
@@ -206,6 +304,7 @@ export class VideoScreen {
 
   private close(): void {
     this.turn++;
+    void this.stopListening();
     this.metronome.detach();
     this.player?.destroy();
     this.player = null;

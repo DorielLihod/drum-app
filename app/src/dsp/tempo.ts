@@ -28,42 +28,68 @@ export const LOW_CONFIDENCE = 0.5;
 /** להעלות בכל שינוי בזיהוי, כדי ששירים שכבר שמורים בטלפון יחושבו מחדש */
 export const TEMPO_VERSION = 2;
 
-/** עוצמת ההתקפות לאורך הזמן: כמה אנרגיה חדשה הופיעה בכל פריים. */
-export function onsetEnvelope(mono: Float32Array): Float32Array<ArrayBuffer> {
-  const fft = new FFT(N);
-  const window = new Float32Array(N);
-  for (let i = 0; i < N; i++) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
-  const frames = Math.max(1, Math.ceil(mono.length / HOP));
-  const env = new Float32Array(frames);
-  const re = new Float32Array(N);
-  const im = new Float32Array(N);
-  let prev = new Float32Array(N / 2);
-  let cur = new Float32Array(N / 2);
-  // רצועות ברוחב לוגריתמי עם משקל שווה. בלי זה ההיי-האט, שמתפרס על רוב
-  // התדרים, מכריע את הבס והסנר ומושך את הזיהוי לכפל הקצב.
-  const edges = [1, 5, 10, 20, 40, 90, 200, N / 2];
-  for (let f = 0; f < frames; f++) {
-    const start = f * HOP - N / 2; // הפריים ממורכז סביב הזמן שלו
+// רצועות ברוחב לוגריתמי עם משקל שווה. בלי זה ההיי-האט, שמתפרס על רוב
+// התדרים, מכריע את הבס והסנר ומושך את הזיהוי לכפל הקצב.
+const EDGES = [1, 5, 10, 20, 40, 90, 200, N / 2];
+
+/** כמה אנרגיה חדשה הופיעה בכל פריים, ביחס לפריים שלפניו */
+class Flux {
+  private readonly fft = new FFT(N);
+  private readonly window = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+  private readonly re = new Float32Array(N);
+  private readonly im = new Float32Array(N);
+  private prev = new Float32Array(N / 2);
+  private cur = new Float32Array(N / 2);
+
+  frame(sample: (i: number) => number): number {
+    const { re, im, window, prev, cur } = this;
     for (let i = 0; i < N; i++) {
-      const p = start + i;
-      re[i] = p >= 0 && p < mono.length ? mono[p] * window[i] : 0;
+      re[i] = sample(i) * window[i];
       im[i] = 0;
     }
-    fft.forward(re, im);
+    this.fft.forward(re, im);
     let flux = 0;
-    for (let b = 0; b + 1 < edges.length; b++) {
+    for (let b = 0; b + 1 < EDGES.length; b++) {
       let sum = 0;
-      for (let k = edges[b]; k < edges[b + 1]; k++) {
+      for (let k = EDGES[b]; k < EDGES[b + 1]; k++) {
         cur[k] = Math.log1p(10 * Math.hypot(re[k], im[k]));
         const d = cur[k] - prev[k];
         if (d > 0) sum += d;
       }
-      flux += sum / (edges[b + 1] - edges[b]);
+      flux += sum / (EDGES[b + 1] - EDGES[b]);
     }
-    env[f] = f === 0 ? 0 : flux;
-    [prev, cur] = [cur, prev];
+    [this.prev, this.cur] = [cur, prev];
+    return flux;
   }
+}
+
+/** עוצמת ההתקפות לאורך הזמן */
+export function onsetEnvelope(mono: Float32Array): Float32Array<ArrayBuffer> {
+  const flux = new Flux();
+  const env = new Float32Array(Math.max(1, Math.ceil(mono.length / HOP)));
+  for (let f = 0; f < env.length; f++) {
+    const start = f * HOP - N / 2; // הפריים ממורכז סביב הזמן שלו
+    env[f] = flux.frame((i) => mono[start + i] ?? 0);
+  }
+  env[0] = 0;
   return env;
+}
+
+/** אותו חישוב על צליל שמגיע בזמן אמת. שומר בזיכרון רק את הדגימות של הפריים הנוכחי. */
+export class OnsetStream {
+  private readonly flux = new Flux();
+  private readonly ring = new Float32Array(N);
+  private count = 0;
+
+  /** emit מקבל את מרכז הפריים, בדגימות מתחילת הזרם */
+  push(samples: Float32Array, emit: (at: number, value: number) => void): void {
+    for (const x of samples) {
+      this.ring[this.count++ % N] = x;
+      if (this.count < N || (this.count - N) % HOP) continue;
+      const value = this.flux.frame((i) => this.ring[(this.count + i) % N]);
+      if (this.count > N) emit(this.count - N / 2, value);
+    }
+  }
 }
 
 /** מסיר ממוצע מקומי ומנרמל, כדי שקטעים שקטים וחזקים ישפיעו באופן דומה. */

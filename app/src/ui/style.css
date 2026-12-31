@@ -125,7 +125,8 @@ body.watching > header, body.watching > #empty, body.watching > #player { displa
 .warning { color: var(--bg); background: var(--brass); border-radius: 10px; padding: 6px 12px; font-size: 16px; font-weight: 600; text-align: center; }
 #video-tempo { display: flex; align-items: baseline; justify-content: center; gap: 10px; direction: ltr; }
 #video-bpm { font-size: min(24vw, 11vh); line-height: .95; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
-#video-tap { min-height: 96px; touch-action: none; }
+#video-listen { min-height: 72px; font-size: 20px; padding: 0 8px; }
+#video-tap { min-height: 84px; touch-action: none; }
 #video-form { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 #video-link { font: inherit; min-width: 0; min-height: 52px; padding: 0 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; user-select: text; -webkit-user-select: text; }
 

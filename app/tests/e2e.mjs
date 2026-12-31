@@ -59,7 +59,7 @@ writeFileSync(files.text, 'לא שיר');
 
 const server = await preview({ preview: { port: 4199 } });
 const url = server.resolvedUrls.local[0];
-const browser = await chromium.launch({ channel: 'chrome', env: { ...process.env, LC_ALL: 'C.UTF-8' }, args: ['--autoplay-policy=user-gesture-required'] });
+const browser = await chromium.launch({ channel: 'chrome', env: { ...process.env, LC_ALL: 'C.UTF-8' }, args: ['--autoplay-policy=user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 const ctx = await browser.newContext({ viewport: { width: 393, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: 'he-IL' });
 const page = await ctx.newPage();
 const errors = [];
@@ -401,6 +401,8 @@ try {
       getCurrentTime() { return this.st === 1 ? this.v + (performance.now() - this.t) / 1000 : this.v; }
       getPlayerState() { return this.st; }
       getPlaybackRate() { return 1; }
+      pauseVideo() { this.set(2); }
+      playVideo() { this.set(1); }
       destroy() { window.alive--; this.f.remove(); }
     } };
     setTimeout(() => window.onYouTubeIframeAPIReady(), 10);` }) : r.abort()));
@@ -475,7 +477,7 @@ try {
     await shot(name);
     const m = await page.evaluate(() => {
       const f = document.querySelector('#video-frame iframe').getBoundingClientRect();
-      const t = document.getElementById('video-tap').getBoundingClientRect();
+      const t = document.getElementById('video-listen').getBoundingClientRect();
       return { left: f.left, right: f.right, w: f.width, h: f.height, over: Math.max(document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth, t.bottom - innerHeight),
         clear: document.elementFromPoint(f.x + f.width / 2, f.bottom - 5)?.tagName };
     });
@@ -497,6 +499,35 @@ try {
   assert.ok(await page.locator('#video-shift').isEnabled(), 'הפעמות לא נשמרו');
   assert.equal(await text('#video-nudge'), '10 ms');
   await page.click('#video-reset');
+  // פעמות שזוהו בהאזנה ונשמרו: המטרונום עובד בלי אף הקשה
+  await page.click('#video-close');
+  await page.evaluate(() => {
+    const [v] = JSON.parse(localStorage.getItem('videos'));
+    localStorage.setItem('videos', JSON.stringify([{ ...v, bpm: 100, beats: Array.from({ length: 40 }, (_, i) => 5 + i * 0.6) }]));
+  });
+  await page.click('#open-library');
+  await page.tap('#library .open-videos');
+  await page.click('#video-list .pick');
+  await page.waitForFunction(() => window.vid?.st === 5);
+  await page.evaluate(() => {
+    window.clicks = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (at) { window.clicks.push(at); start.call(this, at); };
+    window.vid.set(1, 60);
+  });
+  await page.waitForTimeout(4000);
+  assert.ok((await page.evaluate(() => window.clicks.length)) >= 4, 'אין נקישות לפי הפעמות שזוהו');
+  await page.click('#video-double');
+  assert.equal(await text('#video-bpm'), '200');
+  await page.click('#video-half');
+  assert.equal(await text('#video-bpm'), '100');
+  // המיקרופון המדומה של Chrome לא שומע את הרמקול, כמו כשהצליל יוצא לאוזניות
+  await page.click('#video-listen');
+  await page.waitForFunction(() => document.getElementById('video-error').textContent, null, { timeout: 15000 });
+  assert.match(await text('#video-error'), /לא שומע את הרמקול/);
+  assert.equal(await text('#video-bpm'), '100', 'האזנה שנכשלה מחקה את הקצב');
+  assert.match(await text('#video-listen'), /זיהוי/);
+  await page.click('#video-reset');
   assert.equal(await text('#video-bpm'), '–');
   await page.click('#video-close');
   await page.click('#open-library');
@@ -505,7 +536,7 @@ try {
   await page.click('#video-list .btn');
   assert.equal(await page.locator('#video-list li').count(), 0);
   await page.click('#videos [data-close]');
-  step('יוטיוב (מדומה): קישור שגוי, בלי אינטרנט, סרטון חסום, מטרונום לפי הקשה, שמירה ומחיקה');
+  step('יוטיוב (מדומה): קישור שגוי, בלי אינטרנט, סרטון חסום, מטרונום לפי הקשה ולפי זיהוי, מיקרופון שלא שומע, שמירה ומחיקה');
 
   // שיר שנשמר בגרסה קודמת, עם פעמות שזזו: בפתיחה הן מחושבות מחדש
   const stored = (change) => page.evaluate((change) => new Promise((done, fail) => {
