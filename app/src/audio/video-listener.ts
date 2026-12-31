@@ -1,3 +1,4 @@
+import type { Heard } from '../dsp/heard';
 import { ENV_RATE, OnsetStream, type TempoResult } from '../dsp/tempo';
 import { MAX_TRIP, roundTrip } from '../dsp/round-trip';
 import { redetect } from '../workers/client';
@@ -24,16 +25,15 @@ export class VideoListener {
   /** השהיית רמקול, אוויר ומיקרופון יחד, בשניות */
   private trip: number | null = null;
   private probing: { from: number; samples: Float32Array } | null = null;
-  private sum: number[] = [];
-  private weight: number[] = [];
   private frames = 0;
+  /** ה-worklet ממשיך לשלוח שקט גם אחרי הניתוק, ואסור שהוא יתערבב במה שנשמע */
+  private stopped = false;
   private analysedAt = 0;
   private busy: Promise<void> | null = null;
 
-  constructor(private readonly metronome: VideoMetronome) {}
+  constructor(private readonly metronome: VideoMetronome, private readonly heard: Heard) {}
 
-  /** כמה שניות מהסרטון כבר נשמעו */
-  get seconds(): number { return this.frames / ENV_RATE; }
+  private get fresh(): number { return this.frames / ENV_RATE; }
 
   /** מבקש את המיקרופון ומודד את ההשהיה. הסרטון צריך לעמוד בינתיים. */
   async start(quiet: () => Promise<void>): Promise<void> {
@@ -73,6 +73,7 @@ export class VideoListener {
   }
 
   private hear(start: number, samples: Float32Array): void {
+    if (this.stopped) return;
     const p = this.probing;
     if (p) {
       for (let i = 0; i < samples.length; i++) {
@@ -85,33 +86,20 @@ export class VideoListener {
     this.onsets.push(samples, (at, value) => {
       if (this.trip === null || this.metronome.clock.speed !== 1) return;
       const video = this.metronome.videoTime((this.origin! + at) / rate - this.trip);
-      if (video !== null && video >= 0) this.keep(video * ENV_RATE, value);
+      if (video === null || video < 0) return;
+      this.frames++;
+      this.heard.add(video, value);
     });
-    if (this.seconds >= FIRST_RESULT && this.seconds - this.analysedAt >= UPDATE_EVERY && !this.busy) void this.analyse();
-  }
-
-  /** הזמן בסרטון לא נופל בדיוק על פריים, ולכן כל ערך מתחלק בין שני השכנים */
-  private keep(at: number, value: number): void {
-    const i = Math.floor(at);
-    for (const [k, w] of [[i, 1 - at + i], [i + 1, at - i]]) {
-      if ((this.weight[k] ?? 0) === 0) this.frames++;
-      this.sum[k] = (this.sum[k] ?? 0) + w * value;
-      this.weight[k] = (this.weight[k] ?? 0) + w;
-    }
+    if (this.heard.seconds >= FIRST_RESULT && this.fresh - this.analysedAt >= UPDATE_EVERY && !this.busy) void this.analyse();
   }
 
   private analyse(): Promise<void> {
     this.busy ??= (async () => {
-      this.analysedAt = this.seconds;
-      const first = this.weight.findIndex((w) => w > 0);
-      const env = new Float32Array(this.sum.length - first);
-      for (let i = 0; i < env.length; i++) {
-        const w = this.weight[first + i] ?? 0;
-        env[i] = w > 0.2 ? this.sum[first + i] / w : 0;
-      }
+      this.analysedAt = this.fresh;
+      const { first, env } = this.heard.envelope();
       try {
         const r = await redetect(env);
-        if (r.beats.length >= 8) this.onresult({ ...r, beats: r.beats.map((b) => b + first / ENV_RATE) });
+        if (r.beats.length >= 8) this.onresult({ ...r, beats: r.beats.map((b) => b + first) });
       } finally {
         this.busy = null;
       }
@@ -122,10 +110,14 @@ export class VideoListener {
   /** עוצר את המיקרופון. אם נשמע מספיק, מחשב פעם אחרונה על הכול. */
   async stop(): Promise<void> {
     for (const t of this.stream?.getTracks() ?? []) t.stop();
-    for (const n of this.nodes) n.disconnect();
+    this.stopped = true;
+    for (const n of this.nodes) {
+      n.disconnect();
+      if (n instanceof AudioWorkletNode) n.port.postMessage('stop');
+    }
     this.stream = null;
     this.nodes = [];
     await this.busy;
-    if (this.seconds >= FIRST_RESULT && this.seconds > this.analysedAt) await this.analyse();
+    if (this.heard.seconds >= FIRST_RESULT && this.fresh > this.analysedAt) await this.analyse();
   }
 }

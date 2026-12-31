@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { makeClick } from '../src/audio/player-core';
 import { BeatList } from '../src/dsp/beat-list';
+import { Heard } from '../src/dsp/heard';
 import { roundTrip } from '../src/dsp/round-trip';
-import { ANALYSIS_RATE, ENV_RATE, onsetEnvelope, OnsetStream } from '../src/dsp/tempo';
+import { ANALYSIS_RATE, detectTempo, ENV_RATE, onsetEnvelope, OnsetStream } from '../src/dsp/tempo';
 import { drumTrack, rng } from './synth';
 
 it('חישוב בזמן אמת זהה לחישוב על השיר השלם', () => {
@@ -46,4 +47,45 @@ it('פעמות שזוהו נמשכות לפני ואחרי מה שנשמע', () 
   expect(b.bpm).toBeCloseTo(100);
   b.shiftHalf();
   expect(b.next(21)).toBeCloseTo(21.5);
+});
+
+it('מה שנשמע בכמה חלקים, גם אחרי שמירה, מצטרף לשיר אחד', () => {
+  const x = drumTrack(97, 60, ANALYSIS_RATE);
+  const env = onsetEnvelope(x);
+  const listen = (h: Heard, from: number, to: number, shift: number): void => {
+    for (let i = Math.ceil(from * ENV_RATE); i < to * ENV_RATE; i++) h.add((i + shift) / ENV_RATE, env[i]);
+  };
+  let h = new Heard();
+  expect(h.missing(60)).toBe(0);
+  listen(h, 0, 20, 0.3);
+  expect(h.missing(60)).toBeCloseTo(20, 0);
+  h = Heard.unpack(h.pack());
+  expect(h.seconds).toBeCloseTo(20, 0);
+  listen(h, 40, 60, 0.7);
+  expect(h.missing(60)).toBeCloseTo(20, 0);
+  listen(h, 19, 41, 0);
+  expect(h.missing(60)).toBeNull();
+  const { first, env: joined } = h.envelope();
+  const beats = detectTempo(joined).beats.map((b) => b + first);
+  for (const b of beats.slice(2, -2)) {
+    const k = (b * 97) / 60;
+    expect(Math.abs(k - Math.round(k)) * (60 / 97)).toBeLessThan(0.015);
+  }
+});
+
+it('אחרי האזנה קצרה ממשיכים ב-BPM שלם רק כשהוא בטווח הטעות', () => {
+  const line = (bpm: number, n: number) => new BeatList(Array.from({ length: n }, (_, i) => 1 + (i * 60) / bpm));
+  expect((60 / 96) * 300 + 1 - line(96.05, 24).next(1 + (60 / 96) * 299.5)).toBeCloseTo(0, 1);
+  const real = line(95.63, 60);
+  expect(real.next(1 + (60 / 95.63) * 299.5)).toBeCloseTo(1 + (60 / 95.63) * 300, 3);
+});
+
+it('הפעמות לא בורחות גם כשהקצב זז באחוזים בודדים לאורך השיר', () => {
+  const beats: number[] = [];
+  for (let t = 0.5; t < 120; t += 60 / (100 + 4 * Math.sin((2 * Math.PI * t) / 60))) beats.push(t);
+  const x = new Float32Array(120 * ANALYSIS_RATE);
+  const noise = rng(3);
+  for (const b of beats) for (let i = 0; i < 1500; i++) x[Math.round(b * ANALYSIS_RATE) + i] += 0.5 * Math.exp(-i / 300) * noise();
+  const found = new BeatList(detectTempo(onsetEnvelope(x)).beats);
+  for (const b of beats.slice(2, -3)) expect(Math.abs(found.next(b - 0.25) - b)).toBeLessThan(0.03);
 });

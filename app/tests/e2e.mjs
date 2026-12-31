@@ -403,6 +403,8 @@ try {
       getPlaybackRate() { return 1; }
       pauseVideo() { this.set(2); }
       playVideo() { this.set(1); }
+      seekTo(v) { this.set(this.st, v); }
+      getDuration() { return this.st === 5 ? 0 : 200; }
       destroy() { window.alive--; this.f.remove(); }
     } };
     setTimeout(() => window.onYouTubeIframeAPIReady(), 10);` }) : r.abort()));
@@ -517,6 +519,19 @@ try {
   });
   await page.waitForTimeout(4000);
   assert.ok((await page.evaluate(() => window.clicks.length)) >= 4, 'אין נקישות לפי הפעמות שזוהו');
+  assert.match(await text('#video-listen'), /מחדש/);
+  // חצי מהשיר נשמע בפעם הקודמת: אפשר להמשיך מאיפה שעצרו
+  await page.click('#video-close');
+  await page.evaluate(() => {
+    const [v] = JSON.parse(localStorage.getItem('videos'));
+    localStorage.setItem('videos', JSON.stringify([{ ...v, duration: 200 }]));
+    localStorage.setItem('heard-' + v.id, '5;' + btoa(String.fromCharCode(100).repeat(8640)));
+  });
+  await page.click('#open-library');
+  await page.tap('#library .open-videos');
+  await page.click('#video-list .pick');
+  await page.waitForFunction(() => /המשך/.test(document.getElementById('video-listen').textContent));
+  assert.match(await text('#video-help'), /1:40 מתוך 3:20/);
   await page.click('#video-double');
   assert.equal(await text('#video-bpm'), '200');
   await page.click('#video-half');
@@ -526,7 +541,7 @@ try {
   await page.waitForFunction(() => document.getElementById('video-error').textContent, null, { timeout: 15000 });
   assert.match(await text('#video-error'), /לא שומע את הרמקול/);
   assert.equal(await text('#video-bpm'), '100', 'האזנה שנכשלה מחקה את הקצב');
-  assert.match(await text('#video-listen'), /זיהוי/);
+  assert.match(await text('#video-listen'), /המשך/);
   await page.click('#video-reset');
   assert.equal(await text('#video-bpm'), '–');
   await page.click('#video-close');
