@@ -268,6 +268,75 @@ try {
   await separated();
   step('רשימת שירים ומחיקה');
 
+  // Google מדומה: בלי חשבון אמיתי ובלי רשת. רץ רק כשה-build כולל מזהה לקוח (VITE_GOOGLE_CLIENT_ID)
+  if (await page.locator('#open-library').isVisible() && (await page.locator('#library .open-drive').getAttribute('hidden')) === null) {
+    const zip = readFileSync(files.zip);
+    const drive = [
+      { id: 'a', name: 'מ-Drive.zip', size: String(zip.length), md5Checksum: '1' },
+      { id: 'b', name: 'שני.mp3', size: String(readFileSync(files.mp3).length), md5Checksum: '2' },
+      { id: 'c', name: 'נקטע.zip', size: '999999', md5Checksum: '3' },
+      { id: 'd', name: 'מסמך.pdf', size: '5' },
+    ];
+    let mode = 'ok';
+    const asked = [];
+    await ctx.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'text/javascript', body: `
+      window.google = { accounts: { oauth2: { initTokenClient: (o) => ({ requestAccessToken: () => setTimeout(() => {
+        window.signIns = (window.signIns ?? 0) + 1;
+        window.lastClient = { client_id: o.client_id, scope: o.scope, login_hint: o.login_hint };
+        if (window.denySignIn) o.error_callback({ type: 'popup_closed' });
+        else o.callback({ access_token: 'T', expires_in: 3599, scope: o.scope });
+      }, 20) }) } } };` }));
+    await ctx.route('https://www.googleapis.com/drive/v3/**', (r) => {
+      const u = new URL(r.request().url());
+      asked.push(u.pathname + u.search);
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' };
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
+      assert.equal(r.request().headers().authorization, 'Bearer T');
+      if (mode === 'blocked') return r.fulfill({ status: 403, headers, body: '{}' });
+      if (u.pathname.endsWith('/about')) return r.fulfill({ headers, json: { user: { emailAddress: 'someone@example.com' } } });
+      const q = u.searchParams.get('q');
+      if (q?.includes('mimeType')) return r.fulfill({ headers, json: { files: mode === 'none' ? [] : [{ id: 'F', name: 'Drum App' }] } });
+      if (q) return r.fulfill({ headers, json: u.searchParams.get('pageToken') ? { files: drive.slice(2) } : { files: drive.slice(0, 2), nextPageToken: 'p2' } });
+      const id = u.pathname.split('/').pop();
+      return r.fulfill({ headers, body: id === 'b' ? readFileSync(files.mp3) : zip });
+    });
+    const open = async () => { await page.click('#open-library'); await page.tap('#library .open-drive'); await page.waitForFunction(() => document.getElementById('drive-note').textContent !== 'קורא את התיקייה…'); };
+    const note = () => text('#drive-note');
+    await page.evaluate(() => { window.denySignIn = true; });
+    await open();
+    assert.match(await note(), /לא הושלמה/);
+    await page.evaluate(() => { window.denySignIn = false; });
+    for (const [m, expected] of [['blocked', /Drive API/], ['none', /Drum App/]]) {
+      mode = m;
+      await page.click('#drive [data-close]');
+      await open();
+      assert.match(await note(), expected);
+    }
+    mode = 'ok';
+    await page.click('#drive [data-close]');
+    await open();
+    assert.equal(await note(), '');
+    assert.equal(await page.locator('#drive-songs li').count(), 3);
+    await shot('drive');
+    await page.locator('#drive-songs .pick', { hasText: 'מ-Drive' }).tap();
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'שיר מהמחשב' && document.getElementById('busy').hidden);
+    assert.match(await text('#quality'), /במחשב/);
+    assert.equal(await page.locator('#drive').getAttribute('open'), null);
+    await open();
+    assert.match(await page.locator('#drive-songs li', { hasText: 'מ-Drive' }).innerText(), /כבר בטלפון/);
+    assert.match(await text('#drive-all'), /2/);
+    await page.tap('#drive-all');
+    await page.waitForFunction(() => document.getElementById('drive-note').textContent && document.getElementById('drive').open, null, { timeout: 60000 });
+    assert.match(await note(), /נקטע: ההורדה נקטעה/);
+    assert.equal(await page.locator('#drive-songs li', { hasText: 'כבר בטלפון' }).count(), 2);
+    assert.equal(await page.evaluate(() => window.signIns), 2, 'התחברות אחת אמורה להספיק לכל השימוש');
+    assert.ok((await page.evaluate(() => window.lastClient.scope)).endsWith('drive.readonly'));
+    await shot('drive2');
+    await page.click('#drive [data-close]');
+    await separated();
+    step('Google Drive (מדומה): התחברות, רשימה, הורדת שיר, הורדת כולם, שגיאות');
+  }
+
   for (const [name, width, height] of [['landscape', 800, 360], ['small', 360, 600]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(200);

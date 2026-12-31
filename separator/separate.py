@@ -3,6 +3,7 @@
     python separate.py            עיבוד כל השירים ואז המתנה לשירים חדשים
     python separate.py --once     עיבוד מה שיש ויציאה
     python separate.py --fast     מודל מהיר יותר ופחות מדויק
+    python separate.py --connect-drive   חיבור חד-פעמי לתיקייה ב-Google Drive
 """
 
 import argparse
@@ -18,6 +19,7 @@ from typing import Callable
 
 import numpy as np
 
+import drive
 from audio import SAMPLE_RATE, AudioError, decode, split, write_flac
 from tempo import RATE, detect_tempo
 
@@ -122,17 +124,34 @@ def signature(path: Path) -> tuple[int, int]:
 
 
 class Runner:
-    def __init__(self, source: Path, output: Path, load: Callable[[], Separate], model: str):
+    def __init__(self, source: Path, output: Path, load: Callable[[], Separate], model: str, drive_setting: Path | None = None):
         self.source, self.output, self._load, self.model = source, output, load, model
         self._separate: Separate | None = None
         self._done: dict[Path, tuple[int, int]] = {}
         self._seen: dict[Path, tuple[int, int]] = {}
         self.failed: dict[str, str] = {}
+        self._drive_setting = drive_setting
+        self._drive_problem = ""
 
     def _run_model(self, mix: np.ndarray) -> np.ndarray:
         if self._separate is None:
             self._separate = self._load()
         return self._separate(mix)
+
+    def to_drive(self) -> None:
+        """כישלון כאן לא פוגע בשיר: הוא מוכן ב-output, ויישלח בסריקה הבאה."""
+        folder = drive.connected(self._drive_setting) if self._drive_setting else None
+        if folder is None:
+            return
+        try:
+            sent = drive.send_all(self.output, folder)
+            self._drive_problem = ""
+            if sent:
+                print(f"  Copied to Google Drive: {sent} song{'s' if sent > 1 else ''}", flush=True)
+        except OSError as e:
+            if str(e) != self._drive_problem:
+                self._drive_problem = str(e)
+                print(f"  Could not copy to Google Drive, will keep trying: {e}", flush=True)
 
     def scan(self, settled: bool = False) -> int:
         """סריקה אחת. קובץ שעדיין מועתק (הגודל משתנה) מחכה לסריקה הבאה."""
@@ -161,7 +180,28 @@ class Runner:
                 self.failed[song.name] = text
                 print(f"  FAILED: {text}", flush=True)
             self._done[song] = now
+        self.to_drive()
         return count
+
+
+def connect_drive(output: Path) -> int:
+    root = drive.find_drive()
+    if root is None:
+        print("Google Drive was not found on this computer.\n"
+              "Install it from https://www.google.com/drive/download/ , sign in, and run this again.\n"
+              "If it is already installed, paste here the full path of your My Drive folder.")
+        text = input("Path (or just Enter to stop): ").strip().strip('"')
+        if not text:
+            return 1
+        root = Path(text)
+        if not root.is_dir():
+            print(f"There is no such folder: {root}")
+            return 1
+    folder = drive.connect(HERE / drive.SETTING, root)
+    print(f"Connected. Finished songs will be copied to: {folder}")
+    sent = drive.send_all(output, folder)
+    print(f"Songs copied now: {sent}\nKeep this folder private: do not share it.")
+    return 0
 
 
 def main() -> int:
@@ -172,9 +212,13 @@ def main() -> int:
     parser.add_argument("--fast", action="store_true", help="מודל מהיר יותר ופחות מדויק")
     parser.add_argument("--input", type=Path, default=HERE / "input")
     parser.add_argument("--output", type=Path, default=HERE / "output")
+    parser.add_argument("--connect-drive", action="store_true", help="חיבור לתיקייה ב-Google Drive")
     args = parser.parse_args()
     args.input.mkdir(parents=True, exist_ok=True)
     args.output.mkdir(parents=True, exist_ok=True)
+
+    if args.connect_drive:
+        return connect_drive(args.output)
 
     from model import MODELS
 
@@ -188,7 +232,7 @@ def main() -> int:
         print(f"  Using graphics card: {m.device}" if m.device else "  No NVIDIA graphics card in use. Running on the processor, which is slow.", flush=True)
         return m.drums
 
-    runner = Runner(args.input, args.output, load, MODELS[choice])
+    runner = Runner(args.input, args.output, load, MODELS[choice], HERE / drive.SETTING)
     print(f"Put songs here:   {args.input}\nResults go here:  {args.output}")
     if args.once:
         runner.scan(settled=True)

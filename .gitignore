@@ -26,3 +26,4 @@ models/
 *.safetensors
 separator/models/
 .pytest_cache/
+separator/drive-folder.txt

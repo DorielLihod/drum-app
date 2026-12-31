@@ -39,7 +39,8 @@
     <img src="./icon.svg" alt="" width="120" height="120" />
     <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
     <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
-    <p class="note">MP3, WAV או M4A, או ZIP שהוכן במחשב. הקובץ נשאר בטלפון ולא נשלח לשום מקום.</p>
+    <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
+    <p class="note">MP3, WAV או M4A, או ZIP שהוכן במחשב. השיר נשמר בטלפון, והאפליקציה לא שולחת אותו לשום מקום.</p>
   </main>
 
   <main id="player" hidden>
@@ -94,7 +95,15 @@
   <dialog id="library" aria-labelledby="library-title">
     <div class="row"><h2 id="library-title">שירים</h2><button class="btn" data-close>סגירה</button></div>
     <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
-    <ul id="songs"></ul>
+    <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
+    <ul id="songs" class="songs"></ul>
+  </dialog>
+
+  <dialog id="drive" aria-labelledby="drive-title">
+    <div class="row"><h2 id="drive-title">Google Drive</h2><button class="btn" data-close>סגירה</button></div>
+    <p id="drive-note" class="note" role="status"></p>
+    <button id="drive-all" class="btn primary big" hidden></button>
+    <ul id="drive-songs" class="songs"></ul>
   </dialog>
 
   <dialog id="tempo" aria-labelledby="tempo-title">

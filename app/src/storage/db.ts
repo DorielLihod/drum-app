@@ -23,6 +23,8 @@ export interface Song {
   envelope: Float32Array<ArrayBuffer>;
   peaks: Uint8Array<ArrayBuffer>;
   drumGain: number;
+  /** הקובץ ב-Google Drive שממנו השיר הורד */
+  driveKey?: string;
 }
 
 export type Stem = 'mix' | 'drums' | 'rest';

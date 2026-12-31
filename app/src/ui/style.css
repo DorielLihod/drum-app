@@ -86,13 +86,13 @@ header { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 18px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
 dialog[open] { display: grid; gap: 14px; align-content: start; }
 dialog::backdrop { background: rgb(0 0 0 / .7); }
-#songs { list-style: none; margin: 0; padding: 0; }
-#songs li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-#songs .pick { all: unset; flex: 1; min-width: 0; cursor: pointer; padding: 8px 0; }
-#songs .pick:focus-visible { outline: 3px solid var(--brass); }
-#songs strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#songs li.current strong { color: var(--brass); }
-#songs .danger { background: var(--drum); border-color: var(--drum); color: #140604; }
+.songs { list-style: none; margin: 0; padding: 0; }
+.songs li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.songs .pick { all: unset; flex: 1; min-width: 0; cursor: pointer; padding: 8px 0; }
+.songs .pick:focus-visible { outline: 3px solid var(--brass); }
+.songs strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.songs li.current strong { color: var(--brass); }
+.songs .danger { background: var(--drum); border-color: var(--drum); color: #140604; }
 .bpm-edit { display: grid; grid-template-columns: 76px 1fr 76px; gap: 10px; }
 .bpm-edit .btn { font-size: 32px; padding: 0; min-height: 76px; }
 #bpm-input { font: inherit; font-size: 40px; font-weight: 800; text-align: center; width: 100%; min-width: 0; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; appearance: textfield; -moz-appearance: textfield; user-select: text; -webkit-user-select: text; }
@@ -120,7 +120,6 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
   .unit { font-size: 14px; }
   #transport .btn { min-height: 64px; }
   #mute, #metronome { min-height: 52px; }
-  #drums-box:has([data-on]) .note { display: none; }
 }
 @media (max-height: 700px) and (orientation: portrait) {
   #player { gap: 8px; }
@@ -128,7 +127,6 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
   .fader { height: 72px; }
   #drums::-webkit-slider-thumb { height: 72px; }
   #mute, #metronome { min-height: 52px; }
-  #drums-box:has([data-on]) .note { display: none; }
   #master-box input { height: 36px; }
   #drums-box { gap: 6px; }
   #drums-box .note { font-size: 12px; }

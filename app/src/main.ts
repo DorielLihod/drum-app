@@ -3,6 +3,7 @@ import { SAMPLE_RATE } from './audio/format';
 import { importSong } from './audio/import';
 import { ImportError } from './audio/package';
 import { Player } from './audio/player';
+import { downloadDrive, DRIVE_FOLDER, driveEnabled, DriveError, listDrive, type DriveFile } from './drive';
 import { alignBeats, LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
@@ -387,6 +388,94 @@ async function renderLibrary(): Promise<void> {
   });
   $('songs').replaceChildren(...items);
 }
+
+// ---------- Google Drive ----------
+
+let driveFiles: DriveFile[] = [];
+
+const baseName = (f: DriveFile): string => f.name.replace(/\.[^.]+$/, '');
+
+async function renderDrive(): Promise<void> {
+  const have = new Map((await listSongs()).map((s) => [s.driveKey, s.id]));
+  const fresh = driveFiles.filter((f) => !have.has(f.key));
+  $('drive-all').hidden = fresh.length < 2;
+  $('drive-all').textContent = `הורדת כל ${fresh.length} השירים החדשים`;
+  $('drive-songs').replaceChildren(...driveFiles.map((f) => {
+    const li = document.createElement('li');
+    const id = have.get(f.key);
+    const pick = document.createElement('button');
+    pick.className = 'pick';
+    const name = document.createElement('strong');
+    name.textContent = baseName(f);
+    const info = document.createElement('span');
+    info.className = 'note';
+    info.textContent = id ? 'כבר בטלפון. לחיצה פותחת' : `${Math.max(1, Math.round(f.size / 1e6))}MB · לחיצה מורידה לטלפון${/\.zip$/i.test(f.name) ? '' : ' · לא הופרד במחשב'}`;
+    pick.append(name, info);
+    pick.addEventListener('click', () => {
+      if (!id) return void fetchFromDrive([f]);
+      closeDialogs();
+      void openSong(id);
+    });
+    li.append(pick);
+    return li;
+  }));
+}
+
+const closeDialogs = (): void => { for (const d of document.querySelectorAll('dialog')) d.close(); };
+
+async function openDrive(): Promise<void> {
+  const dialog = $<HTMLDialogElement>('drive');
+  driveFiles = [];
+  $('drive-songs').replaceChildren();
+  $('drive-all').hidden = true;
+  $('drive-note').textContent = 'קורא את התיקייה…';
+  $<HTMLDialogElement>('library').close();
+  dialog.showModal();
+  try {
+    driveFiles = await listDrive();
+    $('drive-note').textContent = driveFiles.length ? '' : `התיקייה ${DRIVE_FOLDER} ריקה. אחרי ההפרדה במחשב לוקח ל-Drive זמן להעלות את השיר.`;
+    await renderDrive();
+  } catch (e) {
+    console.error(e);
+    $('drive-note').textContent = e instanceof DriveError ? e.message : 'משהו השתבש בקריאה מ-Drive. אפשר לנסות שוב.';
+  }
+}
+
+/** מוריד ושומר בזה אחר זה. שיר שנכשל לא עוצר את האחרים. */
+async function fetchFromDrive(files: DriveFile[]): Promise<void> {
+  void navigator.storage?.persist?.();
+  closeDialogs(); // חלון פתוח היה מסתיר את ההתקדמות
+  const problems: string[] = [];
+  let last: Song | null = null;
+  for (const [i, f] of files.entries()) {
+    const which = files.length > 1 ? `שיר ${i + 1} מתוך ${files.length}: ` : '';
+    try {
+      busy(`${which}מוריד…`);
+      const file = await downloadDrive(f, (p) => busy(`${which}מוריד… ${Math.round(p * 100)}%`));
+      last = await importSong(file, (t) => busy(which + t));
+      await updateSong(last.id, { driveKey: f.key });
+    } catch (e) {
+      console.error(e);
+      problems.push(`${baseName(f)}: ${e instanceof DriveError || e instanceof ImportError ? e.message : 'משהו השתבש.'}`);
+    }
+  }
+  busy(null);
+  $('open-library').hidden = (await listSongs()).length === 0;
+  if (last && (files.length === 1 || !song)) await openSong(last.id);
+  if (last && files.length === 1) return;
+  await renderDrive();
+  $('drive-note').textContent = problems.join(' ');
+  $<HTMLDialogElement>('drive').showModal();
+}
+
+for (const b of document.querySelectorAll<HTMLElement>('.open-drive')) {
+  b.hidden = !driveEnabled;
+  b.addEventListener('click', () => void openDrive());
+}
+$('drive-all').addEventListener('click', async () => {
+  const have = new Set((await listSongs()).map((s) => s.driveKey));
+  void fetchFromDrive(driveFiles.filter((f) => !have.has(f.key)));
+});
 
 async function removeSong(id: string): Promise<void> {
   const q = queue.findIndex((x) => x.id === id);

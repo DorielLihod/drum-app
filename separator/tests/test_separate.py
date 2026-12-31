@@ -11,6 +11,7 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import drive
 import separate as app
 from audio import SAMPLE_RATE, split
 from tempo import RATE, detect_tempo
@@ -138,3 +139,37 @@ def test_model_loads_without_ffmpeg_installed(tmp_path, monkeypatch):
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)  # הספרייה מוותרת על הבדיקה כשהיא מזהה pytest
     monkeypatch.setattr(separator.Separator, "load_model", lambda self, name: None)
     assert DrumModel("best", tmp_path / "models")._separator.use_soundfile
+
+
+def test_finished_songs_reach_google_drive_once(runner, tmp_path):
+    home = tmp_path / "G"
+    (home / "האחסון שלי").mkdir(parents=True)
+    song(runner.source / "ראשון.wav")
+    runner._drive_setting = tmp_path / drive.SETTING
+    runner.scan(settled=True)
+    assert not list(home.rglob("*.zip")), "שום דבר לא נשלח לפני חיבור"
+
+    root = drive.find_drive([tmp_path / "missing", home])
+    folder = drive.connect(runner._drive_setting, root)
+    runner.scan(settled=True)
+    copied = folder / "ראשון.zip"
+    assert copied.read_bytes() == (runner.output / "ראשון" / "ראשון.zip").read_bytes()
+
+    copied.unlink()
+    song(runner.source / "שני.wav", bpm=90)
+    runner.scan(settled=True)
+    assert [p.name for p in folder.iterdir()] == ["שני.zip"], "שיר שנמחק מ-Drive לא חוזר"
+
+
+def test_song_survives_when_drive_is_closed(runner, tmp_path, capsys):
+    runner._drive_setting = tmp_path / drive.SETTING
+    folder = drive.connect(runner._drive_setting, tmp_path)
+    folder.rmdir()
+    song(runner.source / "שיר.wav")
+    assert runner.scan(settled=True) == 1
+    runner.scan(settled=True)
+    assert not runner.failed
+    assert capsys.readouterr().out.count("will keep trying") == 1
+    folder.mkdir()
+    runner.scan(settled=True)
+    assert (folder / "שיר.zip").is_file()
