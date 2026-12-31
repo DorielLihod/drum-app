@@ -387,6 +387,83 @@ try {
     step('Google Drive (מדומה): התחברות, רשימה, הורדת שיר, הורדת כולם, שגיאות');
   }
 
+  // יוטיוב מדומה, לפי IFrame Player API: הסקריפט קורא ל-onYouTubeIframeAPIReady והנגן מחליף את האלמנט ב-iframe
+  let online = false;
+  await ctx.route('https://www.youtube.com/iframe_api', (r) => (online ? r.fulfill({ contentType: 'text/javascript', body: `
+    window.YT = { Player: class {
+      constructor(el, o) {
+        window.yt = o; window.alive = (window.alive || 0) + 1;
+        this.f = document.createElement('iframe'); this.f.width = o.width; this.f.height = o.height; el.replaceWith(this.f);
+        setTimeout(() => o.videoId === 'blocked0000' ? o.events.onError({ data: 150 }) : o.events.onReady({ target: this }), 50);
+      }
+      getVideoData() { return { title: 'קליפ בדיקה' }; }
+      destroy() { window.alive--; this.f.remove(); }
+    } };
+    setTimeout(() => window.onYouTubeIframeAPIReady(), 10);` }) : r.abort()));
+  const watch = async (link) => {
+    await page.click('#open-library');
+    await page.tap('#library .open-videos');
+    await page.fill('#video-link', link);
+    await page.click('#video-form button');
+  };
+  const known = errors.length;
+  await page.click('#play');
+  await watch('סתם טקסט');
+  assert.match(await text('#video-note'), /קישור/);
+  await page.fill('#video-link', 'https://youtu.be/dQw4w9WgXcQ?si=x');
+  await page.click('#video-form button');
+  await page.waitForFunction(() => document.getElementById('video-error').textContent);
+  assert.match(await text('#video-error'), /אינטרנט/);
+  assert.equal(await page.locator('#play').getAttribute('aria-label'), 'ניגון', 'השיר ממשיך לנגן מתחת לסרטון');
+  await page.click('#video-close');
+  assert.ok(await page.locator('#player').isVisible());
+  errors.length = known; // כשל הרשת שיזמנו
+  online = true;
+  await watch('https://youtu.be/blocked0000');
+  await page.waitForFunction(() => document.getElementById('video-error').textContent);
+  assert.match(await text('#video-error'), /לא מאפשר/);
+  await page.click('#video-close');
+  await watch('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await page.waitForFunction(() => document.getElementById('video-title').textContent === 'קליפ בדיקה');
+  assert.equal(await page.evaluate(() => window.yt.videoId), 'dQw4w9WgXcQ');
+  assert.ok(await page.locator('#video .warning').isVisible());
+  for (let i = 0; i < 6; i++) { await page.locator('#video-tap').dispatchEvent('pointerdown'); await page.waitForTimeout(500); }
+  const videoBpm = Number(await text('#video-bpm'));
+  assert.ok(videoBpm > 100 && videoBpm < 122, `הקשה: ${videoBpm}`);
+  const view = page.viewportSize();
+  for (const [name, width, height] of [['video', 393, 780], ['video-landscape', 800, 360], ['video-small', 360, 600]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(200);
+    await shot(name);
+    const m = await page.evaluate(() => {
+      const f = document.querySelector('#video-frame iframe').getBoundingClientRect();
+      const t = document.getElementById('video-tap').getBoundingClientRect();
+      return { w: f.width, h: f.height, over: Math.max(document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth, t.bottom - innerHeight),
+        clear: document.elementFromPoint(f.x + f.width / 2, f.bottom - 5)?.tagName };
+    });
+    assert.ok(m.w >= 200 && m.h >= 200 && m.over <= 0 && m.clear === 'IFRAME', `${name}: ${JSON.stringify(m)}`);
+  }
+  await page.setViewportSize(view);
+  await page.click('#video-close');
+  assert.equal(await page.evaluate(() => window.alive), 0, 'סרטון ממשיך לנגן אחרי יציאה');
+  await page.reload();
+  await page.click('#open-library');
+  await page.tap('#library .open-videos');
+  assert.equal(await page.locator('#video-list li').count(), 1);
+  assert.match(await page.locator('#video-list li').innerText(), /קליפ בדיקה[^]*BPM/);
+  await shot('videos');
+  await page.click('#video-list .pick');
+  await page.waitForFunction(() => window.yt?.videoId === 'dQw4w9WgXcQ');
+  assert.equal(Number(await text('#video-bpm')), videoBpm);
+  await page.click('#video-close');
+  await page.click('#open-library');
+  await page.tap('#library .open-videos');
+  await page.click('#video-list .btn');
+  await page.click('#video-list .btn');
+  assert.equal(await page.locator('#video-list li').count(), 0);
+  await page.click('#videos [data-close]');
+  step('יוטיוב (מדומה): קישור שגוי, בלי אינטרנט, סרטון חסום, הקשת קצב, שמירה ומחיקה');
+
   // שיר שנשמר בגרסה קודמת, עם פעמות שזזו: בפתיחה הן מחושבות מחדש
   const stored = (change) => page.evaluate((change) => new Promise((done, fail) => {
     const id = localStorage.getItem('last-song');

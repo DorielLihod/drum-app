@@ -41,6 +41,7 @@
     <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
     <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
     <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
+    <button class="btn big open-videos">סרטון יוטיוב</button>
     <p class="note">MP3, WAV או M4A, או ZIP שהוכן במחשב. השיר נשמר בטלפון, והאפליקציה לא שולחת אותו לשום מקום.</p>
   </main>
 
@@ -93,10 +94,33 @@
     </section>
   </main>
 
+  <main id="video" hidden>
+    <div class="row"><h1 id="video-title"></h1><button id="video-close" class="btn">חזרה</button></div>
+    <div id="video-frame" dir="ltr"></div>
+    <div id="video-side">
+      <p id="video-error" role="alert"></p>
+      <p class="warning">בסרטון אין שליטה בתופים, ואין מטרונום.</p>
+      <div id="video-tempo"><span id="video-bpm" dir="ltr">–</span><span class="unit">BPM</span></div>
+      <button id="video-tap" class="btn big">הקישו כאן בקצב</button>
+    </div>
+  </main>
+
+  <dialog id="videos" aria-labelledby="videos-title">
+    <div class="row"><h2 id="videos-title">סרטוני יוטיוב</h2><button class="btn" data-close>סגירה</button></div>
+    <p class="note">הסרטון מתנגן בנגן של יוטיוב וצריך אינטרנט. אי אפשר להנמיך בו את התופים, רק למדוד את הקצב בהקשה.</p>
+    <form id="video-form" novalidate>
+      <input id="video-link" type="url" dir="ltr" autocomplete="off" placeholder="https://youtu.be/…" aria-label="קישור לסרטון" />
+      <button class="btn primary">פתיחה</button>
+    </form>
+    <p id="video-note" role="status"></p>
+    <ul id="video-list" class="songs"></ul>
+  </dialog>
+
   <dialog id="library" aria-labelledby="library-title">
     <div class="row"><h2 id="library-title">שירים</h2><button class="btn" data-close>סגירה</button></div>
     <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
     <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
+    <button class="btn big open-videos">סרטון יוטיוב</button>
     <ul id="songs" class="songs"></ul>
     <p id="dropouts" class="note" hidden></p>
   </dialog>

@@ -7,6 +7,7 @@ import { downloadDrive, DRIVE_FOLDER, driveEnabled, DriveError, listDrive, type 
 import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, TEMPO_VERSION, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Loop, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
+import { VideoScreen } from './ui/video';
 import { Waveform } from './ui/waveform';
 import { ProcessingError, redetect, separateSong } from './workers/client';
 
@@ -657,6 +658,19 @@ function renderDropouts(): void {
 
 $('open-library').addEventListener('click', async () => { renderDropouts(); await renderLibrary(); $<HTMLDialogElement>('library').showModal(); });
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog')!.close());
+
+// ---------- יוטיוב ----------
+
+const video = new VideoScreen();
+let wasTicking = false;
+video.onopen = () => {
+  wasTicking = player.ticking;
+  player.pause();
+  player.stopTicking();
+  $('toast').hidden = true; // אסור להסתיר את הנגן של יוטיוב
+};
+video.onclose = () => { if (wasTicking && metronome) void player.startTicking(); };
+video.onplaying = (on) => screenLock.set(on);
 
 // ---------- הפעלה ----------
 
