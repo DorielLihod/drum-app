@@ -11,11 +11,11 @@ export class BeatList {
     const t = time + 1e-6;
     const last = b.length - 1;
     if (t < b[0]) {
-      const p = edge(b.slice(0, 64));
+      const p = this.pace(0, 64);
       return b[0] - Math.floor((b[0] - t) / p - 1e-9) * p;
     }
     if (t >= b[last]) {
-      const p = edge(b.slice(-64));
+      const p = this.pace(-64);
       return b[last] + (Math.floor((t - b[last]) / p) + 1) * p;
     }
     let lo = 0;
@@ -26,6 +26,21 @@ export class BeatList {
       else lo = mid + 1;
     }
     return b[lo];
+  }
+
+  /**
+   * הקצב שבו ממשיכים מעבר למה שנשמע. האזנה קצרה לא מבדילה בין 96 ל-96.1, וזה מצטבר.
+   * כשהקצב קבוע ו-BPM שלם נמצא בתוך טווח הטעות, הוא הסביר ביותר.
+   */
+  private pace(from: number, to?: number): number {
+    const b = this.beats;
+    const n = b.length;
+    const whole = edge(b);
+    const straight = b.every((t, i) => Math.abs(t - b[0] - i * whole) < 0.004);
+    if (!straight) return edge(b.slice(from, to));
+    const bpm = Math.round(60 / whole);
+    const doubt = (2 * 0.01 * Math.sqrt(12)) / n ** 1.5;
+    return Math.abs(60 / bpm - whole) < doubt ? 60 / bpm : whole;
   }
 
   get bpm(): number { return 60 / edge(this.beats); }

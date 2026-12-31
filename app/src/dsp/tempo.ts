@@ -26,7 +26,7 @@ const METRE: [beats: number, weight: number][] = [[0.25, 0.3], [0.5, 0.5], [1, 1
 
 export const LOW_CONFIDENCE = 0.5;
 /** להעלות בכל שינוי בזיהוי, כדי ששירים שכבר שמורים בטלפון יחושבו מחדש */
-export const TEMPO_VERSION = 2;
+export const TEMPO_VERSION = 3;
 
 // רצועות ברוחב לוגריתמי עם משקל שווה. בלי זה ההיי-האט, שמתפרס על רוב
 // התדרים, מכריע את הבס והסנר ומושך את הזיהוי לכפל הקצב.
@@ -115,8 +115,11 @@ function normalise(env: Float32Array): Float32Array {
 const ONSET_BIAS = 0.0065;
 /** כמה מצבי מופע לכל פריים */
 const FINE = 2;
-/** כמה יקר לזוז ביחס לרשת. נמוך: עוקב אחרי שינויי קצב. גבוה: לא נגרר אחרי מעברי תופים. */
-const DRIFT_COST = 0.4;
+/** השינוי הגדול ביותר בקצב ביחס לממוצע */
+const MAX_BEND = 0.07;
+/** המחיר של שינוי בקצב מפעמה לפעמה, ושל התרחקות באחוזים מהקצב הממוצע */
+const TURN_COST = 0.1;
+const AWAY_COST = 0.02;
 /** סטייה קטנה מזו מקו ישר היא נגינה אנושית ולא שינוי קצב, והמטרונום נשאר ישר */
 const STRAIGHT = 0.012;
 
@@ -136,70 +139,91 @@ export function trackBeats(envelope: Float32Array, bpm: number): number[] {
   const sm = new Float32Array(n);
   for (let i = 0; i < n; i++) sm[i] = 0.25 * (env[i - 1] ?? 0) + 0.5 * env[i] + 0.25 * (env[i + 1] ?? 0);
 
-  const rough = phasePath(sm, period);
+  let rough = phasePath(sm, period);
+  // הזיהוי יכול לתפוס קטע מהיר או איטי של השיר. אם הממוצע לאורך השיר אחר, מתחילים ממנו.
+  const mean = rough.length > 1 ? (rough[rough.length - 1] - rough[0]) / (rough.length - 1) : period;
+  if (Math.abs(mean / period - 1) > 0.005) rough = phasePath(sm, mean);
+
   const reach = Math.round(0.04 * ENV_RATE);
-  const count = rough.length;
-  const found = new Float64Array(count);
-  const weight = new Float64Array(count);
-  let good = 0;
-  for (let k = 0; k < count; k++) {
-    const centre = Math.round(rough[k]);
-    let i = Math.max(1, centre - reach);
-    for (let j = i; j <= Math.min(n - 2, centre + reach); j++) if (sm[j] > sm[i]) i = j;
-    const [l, m, r] = [sm[i - 1], sm[i], sm[i + 1]];
-    const curve = l - 2 * m + r;
-    if (!(m >= 0.3 && m >= l && m >= r && curve < 0)) continue;
-    found[k] = (i + (0.5 * (l - r)) / curve) / ENV_RATE;
-    weight[k] = Math.min(m, 2);
-    good++;
+  let grid = Array.from(rough, (v) => v / ENV_RATE);
+  // בסיבוב השני מחפשים סביב העקומה שנמצאה, שקרובה להתקפות יותר מהמסלול המשוער
+  for (let round = 0; round < 2; round++) {
+    const found = new Float64Array(grid.length);
+    const weight = new Float64Array(grid.length);
+    let good = 0;
+    for (let k = 0; k < grid.length; k++) {
+      const centre = Math.round(grid[k] * ENV_RATE);
+      let i = Math.max(1, centre - reach);
+      for (let j = i; j <= Math.min(n - 2, centre + reach); j++) if (sm[j] > sm[i]) i = j;
+      const [l, m, r] = [sm[i - 1], sm[i], sm[i + 1]];
+      const curve = l - 2 * m + r;
+      if (!(m >= 0.3 && m >= l && m >= r && curve < 0)) continue;
+      found[k] = (i + (0.5 * (l - r)) / curve) / ENV_RATE;
+      weight[k] = Math.min(m, 2);
+      good++;
+    }
+    if (good < 8) break;
+    grid = smoothGrid(found, weight, Float64Array.from(grid));
   }
-  const grid = good < 8 ? Array.from(rough, (v) => v / ENV_RATE) : smoothGrid(found, weight);
   const beats = grid.map((t) => t + ONSET_BIAS).filter((t) => t >= 0 && t < n / ENV_RATE);
   if (beats.length > 1) for (const step = beats[1] - beats[0]; beats[0] - step >= 0;) beats.unshift(beats[0] - step);
   return beats;
 }
 
-/** מיקום משוער לכל פעמה, בפריימים */
+/**
+ * מיקום משוער לכל פעמה, בפריימים. המצב הוא המופע יחד עם הקצב שבו הוא זז, ולכן שיר שמאיץ
+ * לאט משלם רק על השינוי בקצב. כשמחירים כל תזוזה מהרשת, פעמה שלמה הולכת לאיבוד בדרך.
+ */
 function phasePath(sm: Float32Array, period: number): Float64Array {
   const n = sm.length;
   const states = Math.round(period * FINE);
   const count = Math.ceil(n / period) + 1;
-  const reach = Math.max(2, Math.ceil(0.03 * states));
-  const cost = Float64Array.from({ length: 2 * reach + 1 }, (_, j) => 0.5 * DRIFT_COST * ((j - reach) / (0.01 * states)) ** 2);
+  const reach = Math.ceil(MAX_BEND * states);
+  const speeds = 2 * reach + 1;
   const strength = (k: number, s: number): number => {
     const at = (k + s / states) * period;
     const i = Math.floor(at);
     if (at > n - 1) return 0;
     return Math.min(4, sm[i] + (at - i) * ((sm[i + 1] ?? 0) - sm[i]));
   };
-  let score = Float64Array.from({ length: states }, (_, s) => strength(0, s));
-  const back = new Int8Array(count * states);
+  const away = Float64Array.from({ length: speeds }, (_, v) => AWAY_COST * ((100 * (v - reach)) / states) ** 2);
+  let score = new Float64Array(states * speeds);
+  let next = new Float64Array(states * speeds);
+  for (let s = 0; s < states; s++) score.fill(strength(0, s), s * speeds, (s + 1) * speeds);
+  const back = new Int8Array(count * states * speeds);
   for (let k = 1; k < count; k++) {
-    const next = new Float64Array(states);
     for (let s = 0; s < states; s++) {
-      let best = -Infinity;
-      for (let j = 0; j <= 2 * reach; j++) {
-        const v = score[(s - j + reach + states) % states] - cost[j];
-        if (v > best) { best = v; back[k * states + s] = j - reach; }
+      const here = strength(k, s);
+      for (let v = 0; v < speeds; v++) {
+        const from = ((s - v + reach + states) % states) * speeds + v;
+        let best = -Infinity;
+        for (let d = Math.max(-2, -v); d <= 2 && v + d < speeds; d++) {
+          const q = score[from + d] - TURN_COST * d * d;
+          if (q > best) { best = q; back[(k * states + s) * speeds + v] = d; }
+        }
+        next[s * speeds + v] = best + here - away[v];
       }
-      next[s] = best + strength(k, s);
     }
-    score = next;
+    [score, next] = [next, score];
   }
-  let s = score.indexOf(Math.max(...score));
+  let top = 0;
+  for (let i = 1; i < score.length; i++) if (score[i] > score[top]) top = i;
+  let s = Math.floor(top / speeds);
+  let v = top % speeds;
   const out = new Float64Array(count);
   // offset אינו מוגבל לפעמה אחת, כדי שסטייה שמצטברת לא תקפוץ חזרה
   for (let k = count - 1, offset = s; k >= 0; k--) {
     out[k] = (k + offset / states) * period;
-    const move = back[k * states + s];
-    offset -= move;
-    s = (s - move + states) % states;
+    const turn = back[(k * states + s) * speeds + v];
+    offset -= v - reach;
+    s = (s - v + reach + states) % states;
+    v += turn;
   }
   return out;
 }
 
 /** קו ישר דרך ההתקפות, או עקומה חלקה כשהן מתרחקות ממנו בעקביות */
-function smoothGrid(found: Float64Array, weight: Float64Array): number[] {
+function smoothGrid(found: Float64Array, weight: Float64Array, rough: Float64Array): number[] {
   const n = found.length;
   let a = 0;
   let b = 0;
@@ -225,6 +249,10 @@ function smoothGrid(found: Float64Array, weight: Float64Array): number[] {
     // שינוי מהיר מדי לעקומה הקשיחה: עקומה גמישה יותר
     const loose = smoothCurve(rest, weight, 2000);
     if (quantile(loose.map((v, i) => Math.abs(v - bend[i])), 0.9) > 0.008) bend = loose;
+    // ושינוי גדול: מתחילים מהמסלול המשוער, אחרת ההתקפות הרחוקות מהקו נחשבות חריגות
+    const path = smoothCurve(rough.map((v, i) => v - a - b * i), new Float64Array(n).fill(1), 300, 1);
+    const around = smoothCurve(rest.map((v, i) => (weight[i] > 0 ? v - path[i] : 0)), weight, 500).map((v, i) => v + path[i]);
+    if (quantile(around.map((v, i) => Math.abs(v - bend[i])), 0.9) > 0.008) bend = around;
   }
   return Array.from(bend, (z, i) => a + b * i + z);
 }
@@ -234,11 +262,11 @@ function quantile(values: Float64Array, q: number): number {
 }
 
 /** החלקה עם קנס על עיקול (Whittaker), שבה התקפות חריגות מאבדות משקל מסיבוב לסיבוב */
-function smoothCurve(y: Float64Array, weight: Float64Array, stiffness: number): Float64Array {
+function smoothCurve(y: Float64Array, weight: Float64Array, stiffness: number, rounds = 8): Float64Array {
   const n = y.length;
   let w = Float64Array.from(weight);
   let z = new Float64Array(n);
-  for (let round = 0; round < 8; round++) {
+  for (let round = 0; round < rounds; round++) {
     // (W + stiffness * D'D) z = W y, מטריצה סימטרית ברוחב 5, בפירוק LDL
     const d = new Float64Array(n);
     const e = new Float64Array(n);

@@ -9,6 +9,12 @@ class MicProcessor extends AudioWorkletProcessor {
   private block = new Float32Array(BLOCK);
   private filled = 0;
   private start = 0;
+  private live = true;
+
+  constructor() {
+    super();
+    this.port.onmessage = () => { this.live = false; };
+  }
 
   process(inputs: Float32Array[][]): boolean {
     const x = inputs[0]?.[0];
@@ -21,7 +27,7 @@ class MicProcessor extends AudioWorkletProcessor {
       this.block = new Float32Array(BLOCK);
       this.filled = 0;
     }
-    return true;
+    return this.live;
   }
 }
 registerProcessor('mic', MicProcessor);

@@ -12,7 +12,9 @@ METRE = ((0.25, 0.3), (0.5, 0.5), (1, 1), (2, 1), (4, 1.5), (8, 1))
 EDGES = (1, 5, 10, 20, 40, 90, 200, N // 2)
 ONSET_BIAS = 0.0065
 FINE = 2
-DRIFT_COST = 0.4
+MAX_BEND = 0.07
+TURN_COST = 0.1
+AWAY_COST = 0.02
 STRAIGHT = 0.012
 
 
@@ -55,25 +57,30 @@ def _phase_path(smooth: np.ndarray, period: float) -> np.ndarray:
     n = len(smooth)
     states = int(np.floor(period * FINE + 0.5))
     count = int(np.ceil(n / period)) + 1
-    reach = max(2, int(np.ceil(0.03 * states)))
+    reach = int(np.ceil(MAX_BEND * states))
     moves = np.arange(-reach, reach + 1)
-    cost = 0.5 * DRIFT_COST * (moves / (0.01 * states)) ** 2
     at = (np.arange(count)[:, None] + np.arange(states) / states) * period
     strength = np.where(at > n - 1, 0, np.minimum(4, np.interp(at, np.arange(n), smooth)))
-    score = strength[0]
-    back = np.zeros((count, states), int)
+    away = AWAY_COST * (100 * moves / states) ** 2
+    source = (np.arange(states)[:, None] - moves) % states
+    turns = np.arange(-2, 3)
+    score = np.repeat(strength[0][:, None], len(moves), axis=1)
+    back = np.zeros((count, states, len(moves)), np.int8)
     for k in range(1, count):
-        options = np.stack([np.roll(score, m) for m in moves]) - cost[:, None]
+        wide = np.pad(score, ((0, 0), (2, 2)), constant_values=-np.inf)
+        options = np.stack([wide[source, np.arange(len(moves)) + 2 + d] - TURN_COST * d * d for d in turns])
         choice = options.argmax(axis=0)
-        back[k] = moves[choice]
-        score = options[choice, np.arange(states)] + strength[k]
-    s = offset = int(score.argmax())
+        back[k] = turns[choice]
+        score = np.take_along_axis(options, choice[None], axis=0)[0] + strength[k][:, None] - away
+    s, v = divmod(int(score.argmax()), len(moves))
+    offset = s
     out = np.empty(count)
     for k in range(count - 1, -1, -1):
         out[k] = (k + offset / states) * period
-        move = int(back[k, s])
-        offset -= move
-        s = (s - move) % states
+        turn = int(back[k, s, v])
+        offset -= int(moves[v])
+        s = (s - int(moves[v])) % states
+        v += turn
     return out
 
 
@@ -81,20 +88,20 @@ def _quantile(values: np.ndarray, q: float) -> float:
     return float(np.sort(values)[int(q * (len(values) - 1))])
 
 
-def _curve(y: np.ndarray, weight: np.ndarray, stiffness: float) -> np.ndarray:
+def _curve(y: np.ndarray, weight: np.ndarray, stiffness: float, rounds: int = 8) -> np.ndarray:
     n = len(y)
     second = np.diff(np.eye(n), 2, axis=0)
     bend = stiffness * second.T @ second
     w = weight.copy()
     z = np.zeros(n)
-    for _ in range(8):
+    for _ in range(rounds):
         z = np.linalg.solve(np.diag(w + 1e-9) + bend, w * y)
         off = np.abs(y - z)
         w = weight / (1 + (off / max(0.006, 1.5 * _quantile(off[weight > 0], 0.5))) ** 2)
     return z
 
 
-def _smooth_grid(found: np.ndarray, weight: np.ndarray) -> np.ndarray:
+def _smooth_grid(found: np.ndarray, weight: np.ndarray, rough: np.ndarray) -> np.ndarray:
     x = np.arange(len(found))
     seen = weight > 0
     keep = seen.copy()
@@ -114,6 +121,10 @@ def _smooth_grid(found: np.ndarray, weight: np.ndarray) -> np.ndarray:
         loose = _curve(rest, weight, 2000)
         if _quantile(np.abs(loose - bend), 0.9) > 0.008:
             bend = loose
+        path = _curve(rough - start - slope * x, np.ones(len(x)), 300, 1)
+        around = path + _curve(np.where(seen, rest - path, 0), weight, 500)
+        if _quantile(np.abs(around - bend), 0.9) > 0.008:
+            bend = around
     return start + slope * x + bend
 
 
@@ -126,20 +137,28 @@ def track_beats(envelope: np.ndarray, bpm: float) -> np.ndarray:
     pad = np.pad(env, 1)
     smooth = 0.25 * pad[:-2] + 0.5 * pad[1:-1] + 0.25 * pad[2:]
     rough = _phase_path(smooth, period)
+    mean = (rough[-1] - rough[0]) / (len(rough) - 1) if len(rough) > 1 else period
+    if abs(mean / period - 1) > 0.005:
+        rough = _phase_path(smooth, mean)
     reach = int(np.floor(0.04 * ENV_RATE + 0.5))
-    found, weight = np.zeros(len(rough)), np.zeros(len(rough))
-    for k, place in enumerate(rough):
-        centre = int(np.floor(place + 0.5))
-        a, b = max(1, centre - reach), min(n - 2, centre + reach) + 1
-        if a >= b:
-            continue
-        i = a + int(smooth[a:b].argmax())
-        left, peak, right = smooth[i - 1 : i + 2]
-        curve = left - 2 * peak + right
-        if peak >= 0.3 and peak >= left and peak >= right and curve < 0:
-            found[k] = (i + 0.5 * (left - right) / curve) / ENV_RATE
-            weight[k] = min(peak, 2)
-    beats = (rough / ENV_RATE if (weight > 0).sum() < 8 else _smooth_grid(found, weight)) + ONSET_BIAS
+    grid = rough / ENV_RATE
+    for _ in range(2):
+        found, weight = np.zeros(len(grid)), np.zeros(len(grid))
+        for k, place in enumerate(grid):
+            centre = int(np.floor(place * ENV_RATE + 0.5))
+            a, b = max(1, centre - reach), min(n - 2, centre + reach) + 1
+            if a >= b:
+                continue
+            i = a + int(smooth[a:b].argmax())
+            left, peak, right = smooth[i - 1 : i + 2]
+            curve = left - 2 * peak + right
+            if peak >= 0.3 and peak >= left and peak >= right and curve < 0:
+                found[k] = (i + 0.5 * (left - right) / curve) / ENV_RATE
+                weight[k] = min(peak, 2)
+        if (weight > 0).sum() < 8:
+            break
+        grid = _smooth_grid(found, weight, grid)
+    beats = grid + ONSET_BIAS
     beats = beats[(beats >= 0) & (beats < n / ENV_RATE)]
     if len(beats) < 2:
         return beats

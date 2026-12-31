@@ -12,6 +12,8 @@ export interface Video {
   anchors?: Anchor[];
   /** פעמות שזוהו בהאזנה, בשניות. קודמות להקשות */
   beats?: number[];
+  /** בשניות. יוטיוב מדווח אותו רק אחרי שהסרטון מתחיל, ולכן הוא נשמר */
+  duration?: number;
 }
 
 export class VideoError extends Error {}
@@ -40,6 +42,8 @@ export interface YouTubePlayer {
   getPlayerState(): number;
   playVideo(): void;
   pauseVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  getDuration(): number;
   /** לא מתועד רשמית, ולכן לא מניחים שהוא קיים */
   getVideoData?(): { title?: string };
 }
