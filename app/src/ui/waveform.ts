@@ -74,18 +74,23 @@ export class Waveform {
       g.fillStyle = 'rgb(242 181 68 / .22)';
       g.fillRect(this.loop.from * w, 0, Math.max(2 * dpr, (this.loop.to - this.loop.from) * w), h);
     }
-    const step = 4 * dpr;
+    const step = 5 * dpr;
     const bars = Math.floor(w / step);
+    const bw = 3 * dpr;
     for (let i = 0; i < bars; i++) {
       const a = Math.floor((i / bars) * peaks.length);
       const b = Math.max(a + 1, Math.floor(((i + 1) / bars) * peaks.length));
       let m = 0;
       for (let k = a; k < b; k++) m = Math.max(m, peaks[k]);
-      const bh = Math.max(2 * dpr, (m / 255) * h * 0.94);
-      g.fillStyle = i * step < x ? '#f4efe6' : '#565c63';
-      g.fillRect(i * step, (h - bh) / 2, step * 0.6, bh);
+      const bh = Math.max(bw, (m / 255) * h * 0.94);
+      g.fillStyle = i * step < x ? '#f6efe4' : '#635a55';
+      g.beginPath();
+      g.roundRect(i * step, (h - bh) / 2, bw, bh, bw / 2);
+      g.fill();
     }
     g.fillStyle = '#f2b544';
-    g.fillRect(Math.max(0, Math.min(w - 3 * dpr, x - 1.5 * dpr)), 0, 3 * dpr, h);
+    g.beginPath();
+    g.roundRect(Math.max(0, Math.min(w - 4 * dpr, x - 2 * dpr)), 0, 4 * dpr, h, 2 * dpr);
+    g.fill();
   }
 }

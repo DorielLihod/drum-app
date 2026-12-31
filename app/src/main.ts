@@ -7,6 +7,7 @@ import { downloadDrive, DRIVE_FOLDER, driveEnabled, DriveError, listDrive, type 
 import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, TEMPO_VERSION, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Loop, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
+import { fillRange, watchRanges } from './ui/range';
 import { VideoScreen } from './ui/video';
 import { Waveform } from './ui/waveform';
 import { ProcessingError, redetect, separateSong } from './workers/client';
@@ -191,11 +192,11 @@ async function loadFile(file: File): Promise<void> {
 function applyDrums(): void {
   const v = Number(input('drums').value);
   player.setGain('drums', muted ? 0 : v / 100);
-  input('drums').style.setProperty('--v', `${v}%`);
+  fillRange(input('drums'));
   input('drums').classList.toggle('muted', muted);
   $('drums-value').textContent = muted ? '0%' : `${v}%`;
   $('mute').setAttribute('aria-pressed', String(muted));
-  $('mute').textContent = muted ? 'החזרת התופים' : 'השתקת תופים';
+  $('mute-text').textContent = muted ? 'החזרת התופים' : 'השתקת תופים';
 }
 input('drums').addEventListener('input', () => { muted = false; applyDrums(); });
 input('drums').addEventListener('change', () => {
@@ -319,6 +320,7 @@ $('shift').addEventListener('click', () => {
 
 function renderMetronome(): void {
   const volume = Number(input('metro-volume').value) / 100;
+  fillRange(input('metro-volume'));
   player.setGain('metronome', metronome ? volume : 0);
   $('metronome').setAttribute('aria-pressed', String(metronome));
   $('metronome').toggleAttribute('data-on', metronome);
@@ -363,6 +365,7 @@ $('tap').addEventListener('pointerdown', (e) => {
 function renderLatency(): void {
   $('latency-value').textContent = `${latencyMs} ms`;
   input('latency').value = String(latencyMs);
+  fillRange(input('latency'));
 }
 input('latency').addEventListener('input', () => { latencyMs = Number(input('latency').value); renderLatency(); });
 input('latency').addEventListener('change', () => void setSetting('latency-extra', latencyMs));
@@ -385,6 +388,7 @@ function applyPractice(): void {
   $('open-practice').toggleAttribute('data-on', speed !== 1 || loop !== null);
   const percent = Math.round(speed * 100);
   input('speed').value = String(percent);
+  fillRange(input('speed'));
   $('speed-value').textContent = `${percent}%`;
   $('speed-note').textContent = percent < 70 ? 'גובה הצליל לא משתנה. בהאטה כזו השיר יישמע פחות נקי.' : 'גובה הצליל לא משתנה.';
   renderLoops();
@@ -662,6 +666,7 @@ for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('c
 // ---------- יוטיוב ----------
 
 const video = new VideoScreen();
+watchRanges(); // אחרי שמסך הסרטון קבע את העוצמה השמורה
 let wasTicking = false;
 video.onopen = () => {
   wasTicking = player.ticking;
@@ -679,6 +684,7 @@ async function start(): Promise<void> {
   renderLatency();
   const master = await getSetting('master', 100);
   input('master').value = String(master);
+  fillRange(input('master'));
   player.setGain('master', master / 100);
   metronome = (await getSetting('metronome', 0)) === 1;
   countIn = (await getSetting('count-in', 0)) === 1;

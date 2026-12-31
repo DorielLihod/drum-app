@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#101214" />
+  <meta name="theme-color" content="#141110" />
   <meta name="color-scheme" content="dark" />
   <title>מתופפים</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/src/ui/style.css" />
 </head>
 <body>
-  <p id="not-loaded" role="alert" hidden style="padding:16px;border-radius:12px;background:#f2b544;color:#101214;font:600 18px/1.5 system-ui,sans-serif"></p>
+  <p id="not-loaded" role="alert" hidden style="padding:16px;border-radius:12px;background:#f2b544;color:#141110;font:600 18px/1.5 system-ui,sans-serif"></p>
   <script>
     // סקריפט רגיל, שרץ גם כשקובצי האפליקציה עצמם לא נטענו. בלעדיו הכפתורים פשוט לא מגיבים.
     window.appProblem = function (text) {
@@ -30,92 +30,125 @@
     }
   </script>
 
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+    <symbol id="i-songs" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></symbol>
+    <symbol id="i-practice" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1" /></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5 1.5A3.8 3.8 0 0 1 17.5 18.5M12 12v8M9 17l3 3 3-3" /></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4" /><path d="M10.5 9.5v5l4-2.5z" fill="currentColor" /></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5" /></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4" /></symbol>
+    <symbol id="i-metronome" viewBox="0 0 24 24"><path d="M9 3.5h6l4 17H5zM6.2 15.5h11.6M12 15.5L18.5 6" /></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.5" /><circle cx="8" cy="16" r="2.5" /></symbol>
+  </svg>
+
   <header>
     <h1 id="title">מתופפים</h1>
-    <button id="open-practice" class="btn" hidden>אימון</button>
-    <button id="open-library" class="btn" hidden>שירים</button>
+    <button id="open-practice" class="btn tool" hidden><svg class="i" aria-hidden="true"><use href="#i-practice" /></svg>אימון</button>
+    <button id="open-library" class="btn tool" hidden><svg class="i" aria-hidden="true"><use href="#i-songs" /></svg>שירים</button>
   </header>
 
   <main id="empty">
-    <img src="./icon.svg" alt="" width="120" height="120" />
-    <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
-    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
-    <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
-    <button class="btn big open-videos">סרטון יוטיוב</button>
-    <p class="note">MP3, WAV או M4A, או ZIP שהוכן במחשב. השיר נשמר בטלפון, והאפליקציה לא שולחת אותו לשום מקום.</p>
+    <div class="stage">
+      <div class="head"></div>
+      <svg class="sticks" viewBox="0 0 240 150" aria-hidden="true">
+        <path class="shade" d="M36 26L170 132M204 26L70 132" />
+        <path class="wood" d="M36 18L170 124M204 18L70 124" />
+        <circle cx="172" cy="125.6" r="8" /><circle cx="68" cy="125.6" r="8" />
+      </svg>
+    </div>
+    <div class="deck">
+      <p>טוענים שיר, מנמיכים את התופים ומתופפים מעליו.</p>
+      <label class="btn primary big pick-file"><svg class="i" aria-hidden="true"><use href="#i-add" /></svg>טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
+      <div class="tiles">
+        <button class="btn open-drive" hidden><svg class="i" aria-hidden="true"><use href="#i-drive" /></svg>שירים מ-Google Drive</button>
+        <button class="btn open-videos"><svg class="i" aria-hidden="true"><use href="#i-video" /></svg>סרטון יוטיוב</button>
+      </div>
+      <p class="note">MP3, WAV או M4A, או ZIP שהוכן במחשב. השיר נשמר בטלפון, והאפליקציה לא שולחת אותו לשום מקום.</p>
+    </div>
   </main>
 
   <main id="player" hidden>
-    <section id="tempo-box" aria-label="קצב">
+    <section id="tempo-box" class="stage" aria-label="קצב">
       <button id="open-tempo" aria-label="קצב ומטרונום">
         <span id="bpm" dir="ltr">–</span>
-        <span class="unit" id="unit">BPM</span>
+        <span class="head"></span>
+        <span class="chip" dir="ltr"><svg class="i" aria-hidden="true"><use href="#i-tune" /></svg><span class="unit" id="unit">BPM</span></span>
       </button>
       <p id="confidence" hidden>הזיהוי לא בטוח. כדאי לבדוק</p>
     </section>
 
-    <section id="wave-box">
-      <canvas id="wave" tabindex="0" role="slider" aria-label="מיקום בשיר" aria-valuemin="0" aria-valuemax="100"></canvas>
-      <div class="times" dir="ltr"><span id="now">0:00</span><span id="total">0:00</span></div>
-    </section>
+    <div class="deck">
+      <section id="wave-box">
+        <canvas id="wave" tabindex="0" role="slider" aria-label="מיקום בשיר" aria-valuemin="0" aria-valuemax="100"></canvas>
+        <div class="times" dir="ltr"><span id="now">0:00</span><span id="total">0:00</span></div>
+      </section>
 
-    <section id="drums-box">
-      <div class="row">
-        <label for="drums">תופים</label>
-        <output id="drums-value" dir="ltr">100%</output>
-      </div>
-      <div class="fader" dir="ltr">
-        <input id="drums" type="range" min="0" max="100" value="100" />
-        <div id="separating" dir="rtl" hidden>
-          <span id="separating-text"></span>
-          <button id="retry" class="btn" hidden>ניסיון נוסף</button>
+      <section id="drums-box">
+        <div class="row">
+          <label for="drums">תופים</label>
+          <output id="drums-value" dir="ltr">100%</output>
         </div>
-      </div>
-      <div class="pair">
-        <button id="mute" class="btn" aria-pressed="false">השתקת תופים</button>
-        <button id="metronome" class="btn" aria-pressed="false">מטרונום</button>
-      </div>
-      <p id="quality" class="note"></p>
-    </section>
+        <div class="fader" dir="ltr">
+          <input id="drums" type="range" min="0" max="100" value="100" />
+          <div id="separating" dir="rtl" hidden>
+            <span id="separating-text"></span>
+            <button id="retry" class="btn" hidden>ניסיון נוסף</button>
+          </div>
+        </div>
+        <p id="quality" class="note"></p>
+        <div class="pair">
+          <button id="mute" class="btn" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-mute" /></svg><span id="mute-text">השתקת תופים</span></button>
+          <button id="metronome" class="btn" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-metronome" /></svg>מטרונום</button>
+        </div>
+      </section>
 
-    <section id="transport" dir="ltr">
-      <button id="back" class="btn" aria-label="10 שניות אחורה">−10</button>
-      <button id="play" class="btn primary" aria-label="ניגון">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M7 4v16l13-8z" /></svg>
-      </button>
-      <button id="forward" class="btn" aria-label="10 שניות קדימה">+10</button>
-    </section>
+      <section id="transport" dir="ltr">
+        <button id="back" class="btn" aria-label="10 שניות אחורה">−10</button>
+        <button id="play" class="btn primary" aria-label="ניגון">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M7 4v16l13-8z" /></svg>
+        </button>
+        <button id="forward" class="btn" aria-label="10 שניות קדימה">+10</button>
+      </section>
 
-    <section id="master-box">
-      <label for="master">עוצמה כללית</label>
-      <input id="master" type="range" min="0" max="100" value="100" dir="ltr" />
-      <label for="metro-volume">עוצמת מטרונום</label>
-      <input id="metro-volume" type="range" min="5" max="100" value="70" dir="ltr" />
-    </section>
-  </main>
-
-  <main id="video" hidden>
-    <div class="row"><h1 id="video-title"></h1><button id="video-close" class="btn">חזרה</button></div>
-    <div id="video-frame" dir="ltr"></div>
-    <div id="video-side">
-      <p id="video-error" role="alert"></p>
-      <p class="warning">בסרטון אין שליטה בתופים.</p>
-      <div id="video-tempo"><span id="video-bpm" dir="ltr">–</span><span class="unit" id="video-unit">BPM</span></div>
-      <button id="video-listen" class="btn big">זיהוי קצב בהאזנה</button>
-      <button id="video-metronome" class="btn" aria-pressed="true">מטרונום</button>
-      <p id="video-help" class="note" role="status"></p>
-      <div id="video-octave" class="pair" dir="ltr" hidden><button id="video-half" class="btn">÷2</button><button id="video-double" class="btn">×2</button></div>
-      <button id="video-tap" class="btn big">הקישו כאן בקצב</button>
-      <div class="pair"><button id="video-shift" class="btn">הזזה בחצי פעמה</button><button id="video-reset" class="btn">מחיקת הקצב</button></div>
-      <div class="row"><span>כיוון הנקישה</span><output id="video-nudge" dir="ltr">0 ms</output></div>
-      <div class="pair"><button id="video-earlier" class="btn">מוקדם יותר</button><button id="video-later" class="btn">מאוחר יותר</button></div>
-      <label for="video-volume">עוצמת מטרונום</label>
-      <input id="video-volume" type="range" min="5" max="100" value="70" dir="ltr" />
+      <section id="master-box">
+        <div><label for="master">עוצמה כללית</label><input id="master" type="range" min="0" max="100" value="100" dir="ltr" /></div>
+        <div><label for="metro-volume">עוצמת מטרונום</label><input id="metro-volume" type="range" min="5" max="100" value="70" dir="ltr" /></div>
+      </section>
     </div>
   </main>
 
-  <dialog id="videos" aria-labelledby="videos-title">
-    <div class="row"><h2 id="videos-title">סרטוני יוטיוב</h2><button class="btn" data-close>סגירה</button></div>
+  <main id="video" hidden>
+    <div class="row"><h1 id="video-title"></h1><button id="video-close" class="btn round" aria-label="חזרה"><svg class="i" aria-hidden="true"><use href="#i-close" /></svg></button></div>
+    <div id="video-frame" dir="ltr"></div>
+    <div id="video-side" class="deck">
+      <p id="video-error" role="alert"></p>
+      <div id="video-top">
+        <div id="video-tempo"><span id="video-bpm" dir="ltr">–</span><span class="unit" id="video-unit">BPM</span></div>
+        <button id="video-metronome" class="btn" aria-pressed="true">מטרונום</button>
+      </div>
+      <button id="video-listen" class="btn big">זיהוי קצב בהאזנה</button>
+      <p id="video-help" class="note" role="status"></p>
+      <button id="video-tap" class="btn big">הקישו כאן בקצב</button>
+      <div id="video-fix">
+        <div id="video-octave" class="pair" dir="ltr" hidden><button id="video-half" class="btn">÷2</button><button id="video-double" class="btn">×2</button></div>
+        <button id="video-shift" class="btn">הזזה בחצי פעמה</button>
+      </div>
+      <p class="warning">בסרטון אין שליטה בתופים.</p>
+      <details>
+        <summary class="btn"><svg class="i" aria-hidden="true"><use href="#i-tune" /></svg>כיוון עדין ועוצמה</summary>
+        <div class="row"><span>כיוון הנקישה</span><output id="video-nudge" dir="ltr">0 ms</output></div>
+        <div class="pair"><button id="video-earlier" class="btn">מוקדם יותר</button><button id="video-later" class="btn">מאוחר יותר</button></div>
+        <label for="video-volume">עוצמת מטרונום</label>
+        <input id="video-volume" type="range" min="5" max="100" value="70" dir="ltr" />
+        <button id="video-reset" class="btn">מחיקת הקצב</button>
+      </details>
+    </div>
+  </main>
+
+  <dialog closedby="any" id="videos" aria-labelledby="videos-title">
+    <div class="row bar"><h2 id="videos-title">סרטוני יוטיוב</h2><button class="btn round" data-close aria-label="סגירה"><svg class="i" aria-hidden="true"><use href="#i-close" /></svg></button></div>
     <p class="note">הסרטון מתנגן בנגן של יוטיוב וצריך אינטרנט. אי אפשר להנמיך בו את התופים. את הקצב מזהים בהאזנה דרך המיקרופון, או בהקשה.</p>
     <form id="video-form" novalidate>
       <input id="video-link" type="url" dir="ltr" autocomplete="off" placeholder="https://youtu.be/…" aria-label="קישור לסרטון" />
@@ -125,24 +158,26 @@
     <ul id="video-list" class="songs"></ul>
   </dialog>
 
-  <dialog id="library" aria-labelledby="library-title">
-    <div class="row"><h2 id="library-title">שירים</h2><button class="btn" data-close>סגירה</button></div>
-    <label class="btn primary big pick-file">טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
-    <button class="btn big open-drive" hidden>שירים מ-Google Drive</button>
-    <button class="btn big open-videos">סרטון יוטיוב</button>
+  <dialog closedby="any" id="library" aria-labelledby="library-title">
+    <div class="row bar"><h2 id="library-title">שירים</h2><button class="btn round" data-close aria-label="סגירה"><svg class="i" aria-hidden="true"><use href="#i-close" /></svg></button></div>
+    <label class="btn primary big pick-file"><svg class="i" aria-hidden="true"><use href="#i-add" /></svg>טעינת שיר<input type="file" accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip,application/x-zip-compressed" aria-label="טעינת שיר" /></label>
+    <div class="tiles">
+      <button class="btn open-drive" hidden><svg class="i" aria-hidden="true"><use href="#i-drive" /></svg>שירים מ-Google Drive</button>
+      <button class="btn open-videos"><svg class="i" aria-hidden="true"><use href="#i-video" /></svg>סרטון יוטיוב</button>
+    </div>
     <ul id="songs" class="songs"></ul>
     <p id="dropouts" class="note" hidden></p>
   </dialog>
 
-  <dialog id="drive" aria-labelledby="drive-title">
-    <div class="row"><h2 id="drive-title">Google Drive</h2><button class="btn" data-close>סגירה</button></div>
+  <dialog closedby="any" id="drive" aria-labelledby="drive-title">
+    <div class="row bar"><h2 id="drive-title">Google Drive</h2><button class="btn round" data-close aria-label="סגירה"><svg class="i" aria-hidden="true"><use href="#i-close" /></svg></button></div>
     <p id="drive-note" class="note" role="status"></p>
     <button id="drive-all" class="btn primary big" hidden></button>
     <ul id="drive-songs" class="songs"></ul>
   </dialog>
 
-  <dialog id="practice" aria-labelledby="practice-title">
-    <div class="row"><h2 id="practice-title">אימון</h2><button class="btn" data-close>סגירה</button></div>
+  <dialog closedby="any" id="practice" aria-labelledby="practice-title">
+    <div class="row bar"><h2 id="practice-title">אימון</h2><button class="btn round" data-close aria-label="סגירה"><svg class="i" aria-hidden="true"><use href="#i-close" /></svg></button></div>
     <div class="row"><label for="speed">מהירות</label><output id="speed-value" dir="ltr">100%</output></div>
     <input id="speed" type="range" min="50" max="120" step="1" value="100" dir="ltr" />
     <div class="three" dir="ltr">
@@ -152,14 +187,13 @@
     </div>
     <p id="speed-note" class="note"></p>
     <div class="row"><h3>לולאה</h3><span class="note" dir="ltr" id="practice-now">0:00</span></div>
-    <button id="practice-play" class="btn primary big"></button>
-    <div class="pair"><button id="loop-start" class="btn">התחלה כאן</button><button id="loop-end" class="btn">סוף כאן</button></div>
+    <div class="three marks" dir="ltr"><button id="loop-start" class="btn">התחלה כאן</button><button id="practice-play" class="btn primary"></button><button id="loop-end" class="btn">סוף כאן</button></div>
     <p id="loop-note" class="note" role="status"></p>
     <ul id="loops" class="songs"></ul>
   </dialog>
 
-  <dialog id="tempo" aria-labelledby="tempo-title">
-    <div class="row"><h2 id="tempo-title">קצב ומטרונום</h2><button class="btn" data-close>סגירה</button></div>
+  <dialog closedby="any" id="tempo" aria-labelledby="tempo-title">
+    <div class="row bar"><h2 id="tempo-title">קצב ומטרונום</h2><button class="btn round" data-close aria-label="סגירה"><svg class="i" aria-hidden="true"><use href="#i-close" /></svg></button></div>
     <div class="bpm-edit" dir="ltr">
       <button id="bpm-down" class="btn" aria-label="הורדת BPM ב-1">−</button>
       <input id="bpm-input" type="number" inputmode="decimal" min="40" max="260" step="0.1" aria-label="BPM" />
@@ -170,9 +204,12 @@
     <button id="auto" class="btn"></button>
     <button id="shift" class="btn">המטרונום נופל בין הפעמות? הזזה בחצי</button>
     <button id="count-in" class="btn" aria-pressed="false"></button>
-    <label for="latency">השהיית הבהוב הפעמה: <span id="latency-value" dir="ltr"></span></label>
-    <input id="latency" type="range" min="-300" max="600" step="10" dir="ltr" />
-    <p class="note">ההבהוב מתחשב לבד בהשהיה שהטלפון מדווח עליה. אם הוא עדיין לא מדויק, למשל בבלוטוס, מנגנים שיר ומזיזים עד שההבהוב של ה-BPM נופל על מה ששומעים. זה לא משנה את הצליל.</p>
+    <details>
+      <summary class="btn">כיוון הבהוב הפעמה</summary>
+      <label for="latency">השהיית הבהוב הפעמה: <span id="latency-value" dir="ltr"></span></label>
+      <input id="latency" type="range" min="-300" max="600" step="10" dir="ltr" />
+      <p class="note">ההבהוב מתחשב לבד בהשהיה שהטלפון מדווח עליה. אם הוא עדיין לא מדויק, למשל בבלוטוס, מנגנים שיר ומזיזים עד שההבהוב של ה-BPM נופל על מה ששומעים. זה לא משנה את הצליל.</p>
+    </details>
   </dialog>
 
   <div id="busy" role="status" hidden><div class="spinner"></div><span id="busy-text"></span></div>
