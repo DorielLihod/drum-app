@@ -2,6 +2,7 @@
 
 import logging
 import tempfile
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -18,15 +19,24 @@ MODELS = {
 class DrumModel:
     def __init__(self, name: str, folder: Path):
         import torch
-        from audio_separator.separator import Separator
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Couldn't find ffmpeg")  # אזהרה של pydub, שלא בשימוש כאן
+            from audio_separator.separator import Separator
+
+        class NoFfmpegSeparator(Separator):
+            """הספרייה דורשת FFmpeg מותקן, אבל כאן היא קוראת וכותבת WAV דרך soundfile ולא צריכה אותו."""
+
+            def check_ffmpeg_installed(self):
+                pass
 
         self.name = MODELS[name]
         self.device = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
         self._work = tempfile.TemporaryDirectory(prefix="drums-")
         folder.mkdir(parents=True, exist_ok=True)
-        self._separator = Separator(
-            log_level=logging.WARNING, model_file_dir=str(folder), output_dir=self._work.name, output_format="WAV",
-            output_single_stem="Drums", normalization_threshold=1.0, use_autocast=self.device is not None,
+        self._separator = NoFfmpegSeparator(
+            log_level=logging.ERROR, model_file_dir=str(folder), output_dir=self._work.name, output_format="WAV",
+            output_single_stem="Drums", normalization_threshold=1.0, use_soundfile=True, use_autocast=self.device is not None,
         )
         self._separator.load_model(self.name)
 

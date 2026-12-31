@@ -127,3 +127,14 @@ def test_tempo(bpm):
 
 def test_silence_has_no_tempo():
     assert detect_tempo(np.zeros(RATE * 20)).confidence == 0
+
+
+def test_model_loads_without_ffmpeg_installed(tmp_path, monkeypatch):
+    """ב-Windows אין בדרך כלל FFmpeg, והספרייה נכשלת בלעדיו אם לא עוקפים את הבדיקה שלה."""
+    separator = pytest.importorskip("audio_separator.separator")
+    from model import DrumModel
+
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)  # הספרייה מוותרת על הבדיקה כשהיא מזהה pytest
+    monkeypatch.setattr(separator.Separator, "load_model", lambda self, name: None)
+    assert DrumModel("best", tmp_path / "models")._separator.use_soundfile
