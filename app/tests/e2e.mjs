@@ -337,6 +337,34 @@ try {
     step('Google Drive (מדומה): התחברות, רשימה, הורדת שיר, הורדת כולם, שגיאות');
   }
 
+  // שיר שנשמר בגרסה קודמת, עם פעמות שזזו: בפתיחה הן מחושבות מחדש
+  const stored = (change) => page.evaluate((change) => new Promise((done, fail) => {
+    const id = localStorage.getItem('last-song');
+    const open = indexedDB.open('drum-app');
+    open.onerror = fail;
+    open.onsuccess = () => {
+      const store = open.result.transaction('songs', 'readwrite').objectStore('songs');
+      store.get(id).onsuccess = (e) => {
+        const s = e.target.result;
+        const result = { beats: s.tempo.beats, version: s.tempo.version, source: s.tempo.source };
+        if (change) { s.tempo.beats = s.tempo.beats.map((b) => b + 0.2); s.tempo.source = 'auto'; delete s.tempo.version; store.put(s); }
+        open.result.close();
+        done(result);
+      };
+    };
+  }), change);
+  const good = await stored(true);
+  await page.reload();
+  await page.waitForFunction(() => !document.getElementById('player').hidden);
+  await page.waitForTimeout(1500);
+  const fixed = await stored(false);
+  assert.ok(fixed.version >= 2);
+  const middle = fixed.beats[Math.floor(fixed.beats.length / 2)];
+  const step2 = fixed.beats[1] - fixed.beats[0];
+  const off = Math.min(...good.beats.map((b) => Math.abs(b - middle)));
+  assert.ok(off < 0.02 || Math.abs(off - step2 / 2) < 0.02, `off ${off}`);
+  step('שיר מגרסה קודמת מקבל פעמות מחושבות מחדש');
+
   for (const [name, width, height] of [['landscape', 800, 360], ['small', 360, 600]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(200);

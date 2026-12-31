@@ -7,6 +7,8 @@ export interface SongTempo {
   source: 'auto' | 'manual';
   autoBpm: number;
   confidence: number;
+  /** גרסת הזיהוי שחישבה את הפעמות. חסר בשירים ישנים */
+  version?: number;
 }
 
 export interface Song {

@@ -111,20 +111,10 @@ export class PlayerCore {
     if (gain === 0) this.freeLeft = -1;
   }
 
-  /**
-   * המטרונום הופעל עכשיו. כשהשיר עומד הוא מתחיל לנקש מיד, לפי הקצב.
-   * כשהשיר מתנגן הפעמות כבר הוזזו אל הלחיצה, ו-now קובע אם להשמיע נקישה גם ברגע זה.
-   */
-  strike(now: boolean): void {
-    if (this.countLeft > 0) return;
-    if (!this.playing) {
-      if (this.period > 0) this.freeLeft = 0;
-    } else if (now) {
-      this.clickAt = 0;
-      this.counting = false;
-      // הפעמה של הלחיצה עצמה כבר נשמעה, ולא חוזרים עליה
-      while (this.beats[this.nextBeat] < this.position + this.period / 4) this.nextBeat++;
-    } else return;
+  /** המטרונום מנקש לבד כשהשיר עומד. כשהשיר מתנגן הנקישות הן תמיד על הפעמות שלו, בלי קשר לרגע ההפעלה. */
+  startFree(): void {
+    if (this.playing || this.countLeft > 0 || !(this.period > 0)) return;
+    this.freeLeft = 0;
     this.metroGain = this.metroTarget;
   }
 

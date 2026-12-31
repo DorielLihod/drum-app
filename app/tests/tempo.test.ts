@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_RATE, detectTempo, LOW_CONFIDENCE, onsetEnvelope, alignBeats, shiftHalf, TapTempo, trackBeats } from '../src/dsp/tempo';
+import { ANALYSIS_RATE, detectTempo, LOW_CONFIDENCE, onsetEnvelope, shiftHalf, TapTempo, trackBeats } from '../src/dsp/tempo';
 import { add, chords, drumTrack, rng } from './synth';
 
 const SECONDS = 40;
@@ -82,18 +82,48 @@ describe('Tap Tempo', () => {
   });
 });
 
-describe('יישור הפעמות ללחיצה', () => {
-  const beats = Array.from({ length: 20 }, (_, i) => 0.3 + i * 0.5);
-  it('לחיצה בין פעמות מזיזה את כולן, והמרווחים נשמרים', () => {
-    for (const at of [5.0, 5.13, 5.45]) {
-      const moved = alignBeats(beats, at);
-      expect(Math.min(...moved.map((b) => Math.abs(b - at)))).toBeLessThan(1e-9);
-      expect(moved[0]).toBeGreaterThanOrEqual(0);
-      expect(moved[0]).toBeLessThan(0.5);
-      for (let i = 1; i < moved.length; i++) expect(moved[i] - moved[i - 1]).toBeCloseTo(0.5, 6);
+describe('מיקום הפעמות לאורך שיר שלם', () => {
+  // תופים שהקצב שלהם נקבע לפי רשימת זמנים, עם קטעים בלי תופים ומעברים שנופלים בין הפעמות
+  const song = (times: number[], quiet: (t: number) => boolean): Float32Array => {
+    const r = rng(5);
+    const x = new Float32Array(Math.ceil((times[times.length - 1] + 1) * ANALYSIS_RATE));
+    const hit = (t: number, gain: number, tone: number, decay: number): void => {
+      if (quiet(t)) return;
+      const from = Math.round(t * ANALYSIS_RATE);
+      for (let i = 0; i < 2500 && from + i < x.length; i++) {
+        const s = i / ANALYSIS_RATE;
+        x[from + i] += gain * Math.exp(-s * decay) * (tone ? Math.sin(2 * Math.PI * tone * s) : 2 * r() - 1);
+      }
+    };
+    for (let i = 0; i + 1 < times.length; i++) {
+      const [a, step] = [times[i], times[i + 1] - times[i]];
+      if (i % 2) hit(a, 0.5, 0, 30); else hit(a, 0.8, 55, 25);
+      hit(a, 0.12, 0, 90);
+      hit(a + step / 2, 0.12, 0, 90);
+      if (i % 16 > 13) for (const q of [0.25, 0.5, 0.75]) hit(a + q * step, 0.5, 0, 30);
     }
+    return x;
+  };
+  const times = (bpmAt: (t: number) => number): number[] => {
+    const out = [0.4];
+    while (out[out.length - 1] < 180) out.push(out[out.length - 1] + 60 / bpmAt(out[out.length - 1]));
+    return out;
+  };
+  const worst = (beats: number[], real: number[]): number =>
+    Math.max(...beats.filter((b) => b > 0.3 && b < 179).map((b) => Math.min(...real.map((t) => Math.abs(t - b)))));
+
+  it('קצב קבוע ולא עגול: אין סחיפה גם אחרי 3 דקות', () => {
+    const real = times(() => 95.63);
+    const r = detectTempo(onsetEnvelope(song(real, (t) => t < 6 || (t > 80 && t < 95))));
+    expect(Math.abs(r.bpm - 95.6)).toBeLessThan(0.11);
+    expect(worst(r.beats, real)).toBeLessThan(0.006);
   });
-  it('לחיצה כמעט בדיוק על הפעמה לא משנה את הזיהוי', () => {
-    expect(alignBeats(beats, 5.33)).toBe(beats);
+  it('קצב שזז לאט: הפעמות נשארות עם התופים', () => {
+    const real = times((t) => 95.5 + 0.7 * Math.sin(t / 14));
+    expect(worst(trackBeats(onsetEnvelope(song(real, () => false)), 95.5), real)).toBeLessThan(0.015);
+  });
+  it('גם BPM ידני שסוטה באחד נשאר על התופים', () => {
+    const real = times(() => 95.4);
+    expect(worst(trackBeats(onsetEnvelope(song(real, () => false)), 96.4), real)).toBeLessThan(0.006);
   });
 });

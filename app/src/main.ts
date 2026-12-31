@@ -4,11 +4,11 @@ import { importSong } from './audio/import';
 import { ImportError } from './audio/package';
 import { Player } from './audio/player';
 import { downloadDrive, DRIVE_FOLDER, driveEnabled, DriveError, listDrive, type DriveFile } from './drive';
-import { alignBeats, LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, trackBeats } from './dsp/tempo';
+import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, TEMPO_VERSION, trackBeats } from './dsp/tempo';
 import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
 import { Waveform } from './ui/waveform';
-import { ProcessingError, separateSong } from './workers/client';
+import { ProcessingError, redetect, separateSong } from './workers/client';
 
 declare global {
   interface Window { appStarted?: boolean; appProblem(text: string): void }
@@ -103,9 +103,25 @@ const trackSource = (s: Song) => ({
     readChunk(s.id, part === 'drums' ? 'drums' : s.status === 'ready' ? 'rest' : 'mix', i),
 });
 
+/** שיר שנשמר לפני שיפור בזיהוי: הפעמות מחושבות מחדש. BPM שתוקן ביד נשאר. */
+async function upgradeTempo(s: Song): Promise<void> {
+  try {
+    if (s.tempo.source === 'manual') s.tempo = { ...s.tempo, beats: trackBeats(s.envelope, s.tempo.bpm), version: TEMPO_VERSION };
+    else {
+      const t = await redetect(s.envelope);
+      if (!t.beats.length) return;
+      s.tempo = { bpm: t.bpm, beats: t.beats, source: 'auto', autoBpm: t.bpm, confidence: t.confidence, version: TEMPO_VERSION };
+    }
+    await updateSong(s.id, { tempo: s.tempo });
+  } catch (e) {
+    console.error(e); // נשארים עם הזיהוי הקודם
+  }
+}
+
 async function openSong(id: string): Promise<void> {
   const s = await getSong(id);
   if (!s) return;
+  if (s.tempo.version !== TEMPO_VERSION) await upgradeTempo(s);
   song = s;
   muted = false;
   localStorage.setItem('last-song', id);
@@ -301,25 +317,12 @@ function renderMetronome(): void {
   $('count-in').setAttribute('aria-pressed', String(countIn));
   $('count-in').textContent = countIn ? 'ספירה של 4 לפני השיר: פועלת' : 'ספירה של 4 לפני השיר: כבויה';
 }
-/** מעל ההשהיה הזו (בלוטוס) נקישה מיידית תישמע באיחור ומחוץ לקצב, ולכן מתחילים מהפעמה הבאה */
-const LATE_CLICK = 0.06;
-
 function toggleMetronome(): void {
   metronome = !metronome;
   renderMetronome();
   void setSetting('metronome', Number(metronome));
-  if (!metronome) return player.stopTicking();
-  // הלחיצה היא הפעמה. מיישרים לפי מה שנשמע באוזניות ברגע הלחיצה, לא לפי מה שהנגן כבר שלח.
-  const latency = latencyMs / 1000 || player.outputLatency;
-  if (song && player.playing) {
-    const beats = alignBeats(song.tempo.beats, player.position / SAMPLE_RATE - latency);
-    if (beats !== song.tempo.beats) {
-      song.tempo = { ...song.tempo, beats };
-      renderTempo();
-      void updateSong(song.id, { tempo: song.tempo });
-    }
-  }
-  void player.startMetronome(latency < LATE_CLICK);
+  if (metronome) void player.startTicking();
+  else player.stopTicking();
 }
 // ברגע הנגיעה ולא בהרמת האצבע. click נשאר למקלדת ולקורא מסך.
 let pressed = false;

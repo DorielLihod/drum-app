@@ -9,9 +9,8 @@ export type ToWorklet =
   | { type: 'seek'; position: number }
   | { type: 'drums' | 'master' | 'metronome'; gain: number }
   | { type: 'beats'; beats: number[]; period: number }
-  | { type: 'strike'; now: boolean }
   | { type: 'play'; countIn: boolean }
-  | { type: 'pause' | 'unload' };
+  | { type: 'pause' | 'unload' | 'free' };
 export interface FromWorklet { position: number; waiting: number; playing: boolean; time: number; ended: boolean }
 
 export interface TrackSource {
@@ -154,16 +153,16 @@ export class Player {
     this.send({ type: 'seek', position: p });
   }
 
-  /** הפעלת המטרונום. כשהשיר עומד הוא מנקש לבד, החל מעכשיו. now: להשמיע נקישה מיד גם כשהשיר מתנגן. */
-  async startMetronome(now: boolean): Promise<void> {
-    if (this.playing) return this.send({ type: 'strike', now });
+  /** כשהשיר עומד, המטרונום מנקש לבד החל מעכשיו */
+  async startTicking(): Promise<void> {
+    if (this.playing) return;
     clearTimeout(this.suspendTimer);
     this.ticking = true;
     const resumed = this.ctx?.resume();
     if (!(await this.loading.catch(() => false)) || !this.length) { this.ticking = false; return; }
     await (resumed ?? this.ctx?.resume());
     if (!this.ticking || this.playing) return; // כובה, או שהשיר הופעל בינתיים
-    this.send({ type: 'strike', now: true });
+    this.send({ type: 'free' });
     this.onchange();
   }
 
@@ -175,9 +174,6 @@ export class Player {
     this.suspendSoon();
     this.onchange();
   }
-
-  /** ההשהיה בשניות בין הנגן לאוזן, לפי דיווח הדפדפן */
-  get outputLatency(): number { return this.ctx?.outputLatency || 0; }
 
   setGain(which: 'drums' | 'master' | 'metronome', gain: number): void {
     this.gains[which] = gain;

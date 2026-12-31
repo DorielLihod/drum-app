@@ -27,6 +27,13 @@ export async function analyseTempo(mono: Float32Array<ArrayBuffer>): Promise<{ t
   return r;
 }
 
+/** זיהוי מחדש מתוך ההתקפות ששמורות עם השיר */
+export async function redetect(envelope: Float32Array<ArrayBuffer>): Promise<TempoResult> {
+  const r = await run({ type: 'retempo', envelope }, []).result;
+  if (r.type !== 'tempo') throw new Error('unexpected worker reply');
+  return r.tempo;
+}
+
 export function separateSong(id: string, length: number, onProgress: (v: number) => void) {
   const { result, cancel } = run({ type: 'separate', id, length }, [], onProgress);
   return { done: result.then(() => undefined), cancel };

@@ -11,6 +11,9 @@ ENV_RATE = RATE / HOP
 METRE = ((0.25, 0.3), (0.5, 0.5), (1, 1), (2, 1), (4, 1.5), (8, 1))
 EDGES = (1, 5, 10, 20, 40, 90, 200, N // 2)
 ONSET_BIAS = 0.0065
+FINE = 2
+DRIFT_COST = 0.4
+STRAIGHT = 0.012
 
 
 @dataclass
@@ -47,75 +50,101 @@ def _normalise(env: np.ndarray) -> np.ndarray:
     return out / (np.sqrt(np.mean(out**2)) or 1)
 
 
-def _fit(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
-    keep = np.ones(len(x), bool)
-    slope = start = error = 0.0
-    for _ in range(3):
-        slope, start = np.polyfit(x[keep], y[keep], 1)
-        off = np.abs(y - start - slope * x)
-        error = float(np.sort(off)[len(off) // 2])
-        better = off <= max(0.01, error * 2.5)
+def _phase_path(smooth: np.ndarray, period: float) -> np.ndarray:
+    """מיקום משוער לכל פעמה, בפריימים. ראו phasePath ב-tempo.ts"""
+    n = len(smooth)
+    states = int(np.floor(period * FINE + 0.5))
+    count = int(np.ceil(n / period)) + 1
+    reach = max(2, int(np.ceil(0.03 * states)))
+    moves = np.arange(-reach, reach + 1)
+    cost = 0.5 * DRIFT_COST * (moves / (0.01 * states)) ** 2
+    at = (np.arange(count)[:, None] + np.arange(states) / states) * period
+    strength = np.where(at > n - 1, 0, np.minimum(4, np.interp(at, np.arange(n), smooth)))
+    score = strength[0]
+    back = np.zeros((count, states), int)
+    for k in range(1, count):
+        options = np.stack([np.roll(score, m) for m in moves]) - cost[:, None]
+        choice = options.argmax(axis=0)
+        back[k] = moves[choice]
+        score = options[choice, np.arange(states)] + strength[k]
+    s = offset = int(score.argmax())
+    out = np.empty(count)
+    for k in range(count - 1, -1, -1):
+        out[k] = (k + offset / states) * period
+        move = int(back[k, s])
+        offset -= move
+        s = (s - move) % states
+    return out
+
+
+def _quantile(values: np.ndarray, q: float) -> float:
+    return float(np.sort(values)[int(q * (len(values) - 1))])
+
+
+def _curve(y: np.ndarray, weight: np.ndarray, stiffness: float) -> np.ndarray:
+    n = len(y)
+    second = np.diff(np.eye(n), 2, axis=0)
+    bend = stiffness * second.T @ second
+    w = weight.copy()
+    z = np.zeros(n)
+    for _ in range(8):
+        z = np.linalg.solve(np.diag(w + 1e-9) + bend, w * y)
+        off = np.abs(y - z)
+        w = weight / (1 + (off / max(0.006, 1.5 * _quantile(off[weight > 0], 0.5))) ** 2)
+    return z
+
+
+def _smooth_grid(found: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    x = np.arange(len(found))
+    seen = weight > 0
+    keep = seen.copy()
+    slope = start = 0.0
+    for _ in range(4):
+        slope, start = np.polyfit(x[keep], found[keep], 1, w=np.sqrt(weight[keep]))
+        off = np.where(seen, np.abs(found - start - slope * x), np.inf)
+        better = off <= max(0.008, 2.5 * _quantile(off[seen], 0.5))
         if better.sum() < 4:
             break
         keep = better
-    return float(start), float(slope), error
-
-
-def _straighten(raw: np.ndarray, period: float) -> np.ndarray:
-    if len(raw) < 8:
-        return raw + ONSET_BIAS
-    index = np.concatenate([[0], np.cumsum(np.maximum(1, np.round(np.diff(raw) / period)))])
-    count = np.arange(int(index[-1]) + 1)
-    start, slope, error = _fit(index, raw)
-    if error < 0.03:
-        return start + slope * count + ONSET_BIAS
-    out = np.empty(len(count))
-    for i in count:
-        k = int(np.searchsorted(index, i))
-        a = max(0, min(len(raw) - 17, k - 8))
-        start, slope, _ = _fit(index[a : a + 17], raw[a : a + 17])
-        out[i] = start + slope * i + ONSET_BIAS
-    return out
+    rest = np.where(seen, found - start - slope * x, 0)
+    bend = _curve(rest, weight, 20000)
+    if _quantile(np.abs(bend), 0.95) < STRAIGHT:
+        bend = np.zeros(len(x))
+    else:
+        loose = _curve(rest, weight, 2000)
+        if _quantile(np.abs(loose - bend), 0.9) > 0.008:
+            bend = loose
+    return start + slope * x + bend
 
 
 def track_beats(envelope: np.ndarray, bpm: float) -> np.ndarray:
     env = _normalise(envelope)
     n = len(env)
     period = 60 * ENV_RATE / bpm
+    if n < period * 2:
+        return np.array([])
     pad = np.pad(env, 1)
     smooth = 0.25 * pad[:-2] + 0.5 * pad[1:-1] + 0.25 * pad[2:]
-    lo, hi = max(1, round(period * 0.6)), round(period * 1.6)
-    gaps = np.arange(lo, hi + 1)
-    penalty = -100 * np.log(gaps / period) ** 2
-    score = np.zeros(n)
-    back = np.full(n, -1)
-    for i in range(n):
-        m = min(len(gaps), max(0, i - lo + 1))
-        best = 0.0
-        if m:
-            options = score[i - gaps[:m]] + penalty[:m]
-            j = int(np.argmax(options))
-            if options[j] > 0:
-                best = options[j]
-                back[i] = i - gaps[j]
-        score[i] = smooth[i] + best
-    tail = max(0, n - int(np.ceil(period)))
-    i = tail + int(np.argmax(score[tail:]))
-    path = []
-    while i >= 0:
-        path.append(i)
-        i = back[i]
-    raw = []
-    around = np.pad(smooth, 1)
-    for i in reversed(path):
-        a, b, c = around[i : i + 3]
-        curve = a - 2 * b + c
-        raw.append((i + (0.5 * (a - c) / curve if b >= a and b >= c and curve < 0 else 0)) / ENV_RATE)
-    beats = _straighten(np.array(raw), 60 / bpm)
-    step = (beats[-1] - beats[0]) / (len(beats) - 1) if len(beats) > 1 else 60 / bpm
-    before = beats[0] - step * np.arange(int(max(0, beats[0]) // step), 0, -1)
-    after = beats[-1] + step * np.arange(1, int(max(0, n / ENV_RATE - beats[-1]) // step) + 1)
-    return np.concatenate([before, beats, after])
+    rough = _phase_path(smooth, period)
+    reach = int(np.floor(0.04 * ENV_RATE + 0.5))
+    found, weight = np.zeros(len(rough)), np.zeros(len(rough))
+    for k, place in enumerate(rough):
+        centre = int(np.floor(place + 0.5))
+        a, b = max(1, centre - reach), min(n - 2, centre + reach) + 1
+        if a >= b:
+            continue
+        i = a + int(smooth[a:b].argmax())
+        left, peak, right = smooth[i - 1 : i + 2]
+        curve = left - 2 * peak + right
+        if peak >= 0.3 and peak >= left and peak >= right and curve < 0:
+            found[k] = (i + 0.5 * (left - right) / curve) / ENV_RATE
+            weight[k] = min(peak, 2)
+    beats = (rough / ENV_RATE if (weight > 0).sum() < 8 else _smooth_grid(found, weight)) + ONSET_BIAS
+    beats = beats[(beats >= 0) & (beats < n / ENV_RATE)]
+    if len(beats) < 2:
+        return beats
+    step = beats[1] - beats[0]
+    return np.concatenate([beats[0] - step * np.arange(int(beats[0] // step), 0, -1), beats])
 
 
 def _refine(env: np.ndarray, bpm: float) -> float:
@@ -173,7 +202,7 @@ def detect_tempo(mono: np.ndarray) -> Tempo:
     beats = track_beats(envelope, bpm)
     gaps = np.diff(beats)
     jitter = float(np.mean(np.abs(gaps - np.median(gaps))) / np.median(gaps)) if len(gaps) > 2 else 1.0
-    if jitter > 0.001 and len(gaps) > 2:
+    if len(gaps) > 2:
         actual = 60 / float(np.polyfit(np.arange(len(beats)), beats, 1)[0])
         if abs(actual / bpm - 1) < 0.03:
             bpm = actual

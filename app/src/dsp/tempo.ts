@@ -25,6 +25,8 @@ export interface TempoResult {
 const METRE: [beats: number, weight: number][] = [[0.25, 0.3], [0.5, 0.5], [1, 1], [2, 1], [4, 1.5], [8, 1]];
 
 export const LOW_CONFIDENCE = 0.5;
+/** להעלות בכל שינוי בזיהוי, כדי ששירים שכבר שמורים בטלפון יחושבו מחדש */
+export const TEMPO_VERSION = 2;
 
 /** עוצמת ההתקפות לאורך הזמן: כמה אנרגיה חדשה הופיעה בכל פריים. */
 export function onsetEnvelope(mono: Float32Array): Float32Array<ArrayBuffer> {
@@ -83,98 +85,159 @@ function normalise(env: Float32Array): Float32Array {
   return out;
 }
 
-/** מעקב פעמות בתכנות דינמי (Ellis 2007) סביב קצב נתון. */
+/** שטף ספקטרלי מגיע לשיא מעט לפני ההתקפה עצמה */
+const ONSET_BIAS = 0.0065;
+/** כמה מצבי מופע לכל פריים */
+const FINE = 2;
+/** כמה יקר לזוז ביחס לרשת. נמוך: עוקב אחרי שינויי קצב. גבוה: לא נגרר אחרי מעברי תופים. */
+const DRIFT_COST = 0.4;
+/** סטייה קטנה מזו מקו ישר היא נגינה אנושית ולא שינוי קצב, והמטרונום נשאר ישר */
+const STRAIGHT = 0.012;
+
+/**
+ * הפעמות של השיר סביב קצב נתון, בשניות.
+ * 1. לכל פעמה יש "מופע", כלומר ההסטה שלה מרשת קבועה. Viterbi מוצא לכל השיר יחד את
+ *    מסלול המופע שהכי הרבה התקפות יושבות עליו. המופע משתנה רק לאט, ולכן המסלול
+ *    עוקב אחרי שיר שמאיץ או מאט, ולא קופץ אל בין הפעמות בגלל מעבר או קטע שקט.
+ * 2. ליד כל פעמה מוצאים את ההתקפה עצמה, ומעבירים דרך כולן קו ישר, או עקומה חלקה
+ *    אם הקצב באמת זז.
+ */
 export function trackBeats(envelope: Float32Array, bpm: number): number[] {
   const env = normalise(envelope);
   const n = env.length;
   const period = (60 * ENV_RATE) / bpm;
-  // החלקה קלה סובלת פעמות שלא נופלות בדיוק על אותו פריים
+  if (n < period * 2) return [];
   const sm = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    sm[i] = 0.25 * (env[i - 1] ?? 0) + 0.5 * env[i] + 0.25 * (env[i + 1] ?? 0);
+  for (let i = 0; i < n; i++) sm[i] = 0.25 * (env[i - 1] ?? 0) + 0.5 * env[i] + 0.25 * (env[i + 1] ?? 0);
+
+  const rough = phasePath(sm, period);
+  const reach = Math.round(0.04 * ENV_RATE);
+  const count = rough.length;
+  const found = new Float64Array(count);
+  const weight = new Float64Array(count);
+  let good = 0;
+  for (let k = 0; k < count; k++) {
+    const centre = Math.round(rough[k]);
+    let i = Math.max(1, centre - reach);
+    for (let j = i; j <= Math.min(n - 2, centre + reach); j++) if (sm[j] > sm[i]) i = j;
+    const [l, m, r] = [sm[i - 1], sm[i], sm[i + 1]];
+    const curve = l - 2 * m + r;
+    if (!(m >= 0.3 && m >= l && m >= r && curve < 0)) continue;
+    found[k] = (i + (0.5 * (l - r)) / curve) / ENV_RATE;
+    weight[k] = Math.min(m, 2);
+    good++;
   }
-  const lo = Math.max(1, Math.round(period * 0.6));
-  const hi = Math.round(period * 1.6);
-  const penalty = new Float32Array(hi + 1);
-  for (let d = lo; d <= hi; d++) penalty[d] = -100 * Math.log(d / period) ** 2;
-  const score = new Float32Array(n);
-  const back = new Int32Array(n).fill(-1);
-  for (let i = 0; i < n; i++) {
-    let best = 0;
-    for (let d = lo; d <= hi && d <= i; d++) {
-      const s = score[i - d] + penalty[d];
-      if (s > best) { best = s; back[i] = i - d; }
-    }
-    score[i] = sm[i] + best;
-  }
-  let end = Math.max(0, n - Math.ceil(period));
-  for (let i = end; i < n; i++) if (score[i] > score[end]) end = i;
-  const idx: number[] = [];
-  for (let i = end; i >= 0; i = back[i]) idx.push(i);
-  idx.reverse();
-  // דיוק מתחת לפריים באינטרפולציה פרבולית
-  const beats = idx.map((i) => {
-    const a = sm[i - 1] ?? 0;
-    const b = sm[i];
-    const c = sm[i + 1] ?? 0;
-    const den = a - 2 * b + c;
-    const shift = b >= a && b >= c && den < 0 ? (0.5 * (a - c)) / den : 0;
-    return (i + shift) / ENV_RATE;
-  });
-  const steady = straighten(beats, 60 / bpm);
-  // השלמת פעמות בפתיחה שקטה ובסיום
-  const step = steady.length > 1 ? (steady[steady.length - 1] - steady[0]) / (steady.length - 1) : 60 / bpm;
-  while (steady.length && steady[0] - step >= 0) steady.unshift(steady[0] - step);
-  while (steady.length && steady[steady.length - 1] + step < n / ENV_RATE) steady.push(steady[steady.length - 1] + step);
-  return steady;
+  const grid = good < 8 ? Array.from(rough, (v) => v / ENV_RATE) : smoothGrid(found, weight);
+  const beats = grid.map((t) => t + ONSET_BIAS).filter((t) => t >= 0 && t < n / ENV_RATE);
+  if (beats.length > 1) for (const step = beats[1] - beats[0]; beats[0] - step >= 0;) beats.unshift(beats[0] - step);
+  return beats;
 }
 
-/** שטף ספקטרלי מגיע לשיא מעט לפני ההתקפה עצמה */
-const ONSET_BIAS = 0.0065;
-
-/**
- * הפעמות הגולמיות קופצות בעשרות אלפיות שנייה, וזה נשמע רע במטרונום.
- * שיר בקצב קבוע מקבל רשת ישרה לגמרי, ושיר שהקצב שלו זז מקבל ממוצע מקומי.
- */
-function straighten(raw: number[], period: number): number[] {
-  const n = raw.length;
-  if (n < 8) return raw.map((t) => t + ONSET_BIAS);
-  // מספר הפעמה לפי הזמן שעבר, כדי שפעמה שדולגה לא תזיז את כל השאר
-  const index = [0];
-  for (let i = 1; i < n; i++) index.push(index[i - 1] + Math.max(1, Math.round((raw[i] - raw[i - 1]) / period)));
-  const whole = fitLine(index, raw, 0, n);
-  const total = index[n - 1] + 1;
-  if (whole.error < 0.03) return Array.from({ length: total }, (_, i) => whole.at(i) + ONSET_BIAS);
-  const out: number[] = [];
-  for (let i = 0, k = 0; i < total; i++) {
-    while (k < n - 1 && index[k] < i) k++;
-    const from = Math.max(0, Math.min(n - 17, k - 8));
-    out.push(fitLine(index, raw, from, Math.min(n, from + 17)).at(i) + ONSET_BIAS);
+/** מיקום משוער לכל פעמה, בפריימים */
+function phasePath(sm: Float32Array, period: number): Float64Array {
+  const n = sm.length;
+  const states = Math.round(period * FINE);
+  const count = Math.ceil(n / period) + 1;
+  const reach = Math.max(2, Math.ceil(0.03 * states));
+  const cost = Float64Array.from({ length: 2 * reach + 1 }, (_, j) => 0.5 * DRIFT_COST * ((j - reach) / (0.01 * states)) ** 2);
+  const strength = (k: number, s: number): number => {
+    const at = (k + s / states) * period;
+    const i = Math.floor(at);
+    if (at > n - 1) return 0;
+    return Math.min(4, sm[i] + (at - i) * ((sm[i + 1] ?? 0) - sm[i]));
+  };
+  let score = Float64Array.from({ length: states }, (_, s) => strength(0, s));
+  const back = new Int8Array(count * states);
+  for (let k = 1; k < count; k++) {
+    const next = new Float64Array(states);
+    for (let s = 0; s < states; s++) {
+      let best = -Infinity;
+      for (let j = 0; j <= 2 * reach; j++) {
+        const v = score[(s - j + reach + states) % states] - cost[j];
+        if (v > best) { best = v; back[k * states + s] = j - reach; }
+      }
+      next[s] = best + strength(k, s);
+    }
+    score = next;
+  }
+  let s = score.indexOf(Math.max(...score));
+  const out = new Float64Array(count);
+  // offset אינו מוגבל לפעמה אחת, כדי שסטייה שמצטברת לא תקפוץ חזרה
+  for (let k = count - 1, offset = s; k >= 0; k--) {
+    out[k] = (k + offset / states) * period;
+    const move = back[k * states + s];
+    offset -= move;
+    s = (s - move + states) % states;
   }
   return out;
 }
 
-/** קו ישר דרך הנקודות, עם התעלמות מחריגות. error הוא הסטייה החציונית. */
-function fitLine(x: number[], y: number[], from: number, to: number): { at: (i: number) => number; error: number } {
-  let keep = Array.from({ length: to - from }, (_, i) => from + i);
+/** קו ישר דרך ההתקפות, או עקומה חלקה כשהן מתרחקות ממנו בעקביות */
+function smoothGrid(found: Float64Array, weight: Float64Array): number[] {
+  const n = found.length;
   let a = 0;
   let b = 0;
-  let error = 0;
-  for (let round = 0; round < 3; round++) {
-    let sx = 0; let sy = 0; let sxx = 0; let sxy = 0;
-    const n = keep.length;
-    for (const i of keep) { sx += x[i]; sy += y[i]; sxx += x[i] * x[i]; sxy += x[i] * y[i]; }
-    b = (n * sxy - sx * sy) / (n * sxx - sx * sx);
-    a = (sy - b * sx) / n;
-    const off = (i: number): number => Math.abs(y[i] - a - b * x[i]);
-    const sorted = Array.from({ length: to - from }, (_, i) => off(from + i)).sort((p, q) => p - q);
-    error = sorted[sorted.length >> 1];
-    const limit = Math.max(0.01, error * 2.5);
-    const next = Array.from({ length: to - from }, (_, i) => from + i).filter((i) => off(i) <= limit);
-    if (next.length < 4) break;
+  let keep = weight.map((w) => (w > 0 ? 1 : 0));
+  for (let round = 0; round < 4; round++) {
+    let sw = 0; let sx = 0; let sy = 0; let sxx = 0; let sxy = 0;
+    for (let i = 0; i < n; i++) {
+      const w = keep[i] * weight[i];
+      sw += w; sx += w * i; sy += w * found[i]; sxx += w * i * i; sxy += w * i * found[i];
+    }
+    b = (sw * sxy - sx * sy) / (sw * sxx - sx * sx);
+    a = (sy - b * sx) / sw;
+    const off = found.map((y, i) => (weight[i] > 0 ? Math.abs(y - a - b * i) : Infinity));
+    const limit = Math.max(0.008, 2.5 * quantile(off.filter(Number.isFinite), 0.5));
+    const next = off.map((d) => (d <= limit ? 1 : 0));
+    if (next.reduce((p, c) => p + c, 0) < 4) break;
     keep = next;
   }
-  return { at: (i) => a + b * i, error };
+  const rest = found.map((y, i) => (weight[i] > 0 ? y - a - b * i : 0));
+  let bend = smoothCurve(rest, weight, 20000);
+  if (quantile(bend.map(Math.abs), 0.95) < STRAIGHT) bend = new Float64Array(n);
+  else {
+    // שינוי מהיר מדי לעקומה הקשיחה: עקומה גמישה יותר
+    const loose = smoothCurve(rest, weight, 2000);
+    if (quantile(loose.map((v, i) => Math.abs(v - bend[i])), 0.9) > 0.008) bend = loose;
+  }
+  return Array.from(bend, (z, i) => a + b * i + z);
+}
+
+function quantile(values: Float64Array, q: number): number {
+  return Float64Array.from(values).sort()[Math.floor(q * (values.length - 1))];
+}
+
+/** החלקה עם קנס על עיקול (Whittaker), שבה התקפות חריגות מאבדות משקל מסיבוב לסיבוב */
+function smoothCurve(y: Float64Array, weight: Float64Array, stiffness: number): Float64Array {
+  const n = y.length;
+  let w = Float64Array.from(weight);
+  let z = new Float64Array(n);
+  for (let round = 0; round < 8; round++) {
+    // (W + stiffness * D'D) z = W y, מטריצה סימטרית ברוחב 5, בפירוק LDL
+    const d = new Float64Array(n);
+    const e = new Float64Array(n);
+    const f = new Float64Array(n);
+    for (let i = 0; i < n; i++) d[i] = w[i] + 1e-9;
+    for (let i = 0; i + 2 < n; i++) {
+      d[i] += stiffness; d[i + 1] += 4 * stiffness; d[i + 2] += stiffness;
+      e[i] -= 2 * stiffness; e[i + 1] -= 2 * stiffness;
+      f[i] += stiffness;
+    }
+    z = y.map((v, i) => w[i] * v);
+    for (let i = 0; i < n; i++) {
+      const [p, q] = [e[i] / d[i], f[i] / d[i]];
+      if (i + 1 < n) { d[i + 1] -= p * e[i]; e[i + 1] -= p * f[i]; z[i + 1] -= p * z[i]; }
+      if (i + 2 < n) { d[i + 2] -= q * f[i]; z[i + 2] -= q * z[i]; }
+      z[i] /= d[i];
+      e[i] = p;
+      f[i] = q;
+    }
+    for (let i = n - 1; i >= 0; i--) z[i] -= (i + 1 < n ? e[i] * z[i + 1] : 0) + (i + 2 < n ? f[i] * z[i + 2] : 0);
+    const off = y.map((v, i) => Math.abs(v - z[i]));
+    const scale = Math.max(0.006, 1.5 * quantile(off.filter((_, i) => weight[i] > 0), 0.5));
+    w = weight.map((v, i) => v / (1 + (off[i] / scale) ** 2));
+  }
+  return z;
 }
 
 export function detectTempo(envelope: Float32Array): TempoResult {
@@ -230,8 +293,8 @@ export function detectTempo(envelope: Float32Array): TempoResult {
   bpm = refine(env, bpm);
   const beats = trackBeats(envelope, bpm);
   const fit = fitTempo(beats);
-  // שיר שהקצב שלו זז לאורך הדרך: מציגים את הקצב הממוצע בפועל
-  if (fit.jitter > 0.001 && Math.abs(fit.bpm / bpm - 1) < 0.03) bpm = fit.bpm;
+  // הפעמות עצמן הן המדידה המדויקת ביותר, וכשהקצב זז זה הממוצע שלהן
+  if (Math.abs(fit.bpm / bpm - 1) < 0.03) bpm = fit.bpm;
 
   // מתחרה שאינו כפל או חצי מעיד על זיהוי לא ברור
   let rival = 0;
@@ -298,25 +361,6 @@ export function shiftHalf(beats: number[]): number[] {
   const mid = beats.slice(1).map((b, i) => (b + beats[i]) / 2);
   const lead = beats[0] - (beats[1] - beats[0]) / 2;
   return lead >= 0 ? [lead, ...mid] : mid;
-}
-
-/** הפרש שאדם לא מתכוון אליו: לחיצה כזו קרובה לפעמה היא אותה פעמה */
-const SAME_BEAT = 0.05;
-
-/**
- * מזיז את הפעמות כך שאחת מהן תיפול בדיוק ב-at (שניות).
- * לחיצה שממילא על הפעמה לא מזיזה כלום, כדי שהזיהוי, שמדויק יותר מיד, יישאר.
- */
-export function alignBeats(beats: number[], at: number): number[] {
-  if (beats.length < 2) return beats;
-  const shift = beats.reduce((best, b) => (Math.abs(at - b) < Math.abs(best) ? at - b : best), Infinity);
-  const period = beats[1] - beats[0];
-  if (Math.abs(shift) <= SAME_BEAT || Math.abs(shift) > period) return beats;
-  const moved = beats.map((b) => b + shift).filter((b) => b >= 0);
-  // הזזה קדימה פותחת מקום לפעמה נוספת בהתחלה, והזזה אחורה בסוף
-  if (moved[0] >= period) moved.unshift(moved[0] - period);
-  if (shift < 0) moved.push(moved[moved.length - 1] + beats[beats.length - 1] - beats[beats.length - 2]);
-  return moved;
 }
 
 /** קצב מתוך הקשות. הפסקה של יותר משתי שניות מתחילה ספירה חדשה. */

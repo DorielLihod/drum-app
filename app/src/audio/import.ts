@@ -1,4 +1,5 @@
 import { deleteSong, hasRoomFor, isQuotaError, putSong, writeChunk, type Song, type Stem } from '../storage/db';
+import { TEMPO_VERSION } from '../dsp/tempo';
 import { analyseTempo } from '../workers/client';
 import { CHUNK, chunkCount, chunkLength, SAMPLE_RATE } from './format';
 import { ImportError, isZip, readPackage } from './package';
@@ -109,7 +110,7 @@ async function importAudio(file: File, onStep: (text: string) => void): Promise<
       createdAt: Date.now(),
       status: 'pending',
       separation: 'phone',
-      tempo: { bpm: tempo.bpm, beats: tempo.beats, source: 'auto', autoBpm: tempo.bpm, confidence: tempo.confidence },
+      tempo: { bpm: tempo.bpm, beats: tempo.beats, source: 'auto', autoBpm: tempo.bpm, confidence: tempo.confidence, version: TEMPO_VERSION },
       envelope,
       peaks: sum.peaks,
       drumGain: 1,
@@ -138,7 +139,9 @@ async function importPackage(file: File, onStep: (text: string) => void): Promis
       await store(id, stem, audio, 32768, sum, stem === 'drums', stem === 'rest');
     }
     onStep('מסיים…');
-    const { envelope } = await analyseTempo(sum.mono);
+    // הזיהוי כאן עדכני גם כשהסקריפט במחשב ישן. הערכים מה-ZIP נשארים כשכמעט אין בשיר תופים, כי במחשב הזיהוי אז הוא מהשיר המלא.
+    const { tempo, envelope } = await analyseTempo(sum.mono);
+    const { bpm, beats, confidence } = tempo.beats.length && tempo.confidence + 0.1 >= info.confidence ? tempo : info;
     return {
       id,
       name: info.name,
@@ -146,7 +149,7 @@ async function importPackage(file: File, onStep: (text: string) => void): Promis
       createdAt: Date.now(),
       status: 'ready',
       separation: 'computer',
-      tempo: { bpm: info.bpm, beats: info.beats, source: 'auto', autoBpm: info.bpm, confidence: info.confidence },
+      tempo: { bpm, beats, source: 'auto', autoBpm: bpm, confidence, version: TEMPO_VERSION },
       envelope,
       peaks: sum.peaks,
       drumGain: 1,

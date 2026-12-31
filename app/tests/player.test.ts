@@ -117,7 +117,7 @@ describe('נגן', () => {
       const p = make(toChunks(silent), null);
       p.setBeats(Array.from({ length: 40 }, (_, i) => 1000 + i * 22050), 22050);
       p.setMetronome(1);
-      p.strike(true);
+      p.startFree();
       const before = 128 * 500;
       const { l } = render(p, 128 * 1400, (b) => { if (b === 500) p.play(); });
       const at = onsets(l);
@@ -129,18 +129,16 @@ describe('נגן', () => {
       expect(peak(render(p, 128 * 900).l.subarray(4000))).toBeLessThan(0.01);
     });
 
-    it('הפעלה בזמן ניגון: נקישה מיד בעוצמה מלאה, בלי לחזור על אותה פעמה', () => {
-      const p = make(toChunks(silent), null);
-      p.play();
-      render(p, 128 * 100);
-      p.setBeats(Array.from({ length: 40 }, (_, i) => 128 * 100 + 900 + i * 22050), 22050);
-      p.setMetronome(1);
-      p.strike(true);
-      const { l } = render(p, 128 * 500);
-      const at = onsets(l);
-      expect(at[0]).toBeLessThan(40);
-      expect(Math.abs(at[1] - 900 - 22050)).toBeLessThan(40);
-      expect(peak(l.subarray(0, 400))).toBeGreaterThan(0.4);
+    it('הפעלה בכל רגע בזמן ניגון: הנקישות רק על הפעמות של השיר', () => {
+      for (const start of [3, 77, 130, 171]) {
+        const p = make(toChunks(silent), null);
+        p.setBeats(Array.from({ length: 40 }, (_, i) => 1000 + i * 22050), 22050);
+        p.play();
+        const { l } = render(p, 128 * 900, (b) => { if (b === start) { p.setMetronome(1); p.startFree(); } });
+        const at = onsets(l);
+        expect(at.length).toBeGreaterThanOrEqual(4);
+        for (const x of at) expect((x - 1000 + 22050) % 22050).toBeLessThan(40);
+      }
     });
 
     it('ספירה לאחור: ארבע נקישות, והפעמה הראשונה בשיר ממשיכה אותן', () => {
