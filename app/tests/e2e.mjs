@@ -85,7 +85,7 @@ await page.addInitScript(() => {
 
 const text = (s) => page.locator(s).textContent();
 const seconds = async () => { const [m, s] = (await text('#now')).split(':').map(Number); return m * 60 + s; };
-const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
+const shot = async (name) => { if (shots) await page.waitForTimeout(300); if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
 const load = async (f) => { await page.setInputFiles('#empty .pick-file input', f); await page.waitForTimeout(100); await page.waitForSelector('#busy', { state: 'hidden', timeout: 60000 }); };
 const separated = () => page.waitForFunction(() => !document.getElementById('drums').disabled, null, { timeout: 120000 });
 const setDrums = (v) => page.locator('#drums').evaluate((e, x) => { e.value = x; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }, String(v));
@@ -461,6 +461,7 @@ try {
   await clicks();
   await page.waitForTimeout(1500);
   assert.equal((await clicks()).length, 0, 'נקישות כשהסרטון עצור');
+  await page.click('#video summary');
   await page.click('#video-later');
   assert.equal(await text('#video-nudge'), '10 ms');
   await page.click('#video-metronome');
@@ -498,6 +499,7 @@ try {
   assert.equal(Number(await text('#video-bpm')), kept);
   assert.ok(await page.locator('#video-shift').isEnabled(), 'הפעמות לא נשמרו');
   assert.equal(await text('#video-nudge'), '10 ms');
+  await page.click('#video summary');
   await page.click('#video-reset');
   // פעמות שזוהו בהאזנה ונשמרו: המטרונום עובד בלי אף הקשה
   await page.click('#video-close');
@@ -566,12 +568,32 @@ try {
   assert.ok(off < 0.02 || Math.abs(off - step2 / 2) < 0.02, `off ${off}`);
   step('שיר מגרסה קודמת מקבל פעמות מחושבות מחדש');
 
-  for (const [name, width, height] of [['landscape', 800, 360], ['small', 360, 600]]) {
+  // המקרה הרחב ביותר: שלוש ספרות ועשירית, עם אזהרת זיהוי והסבר ארוך
+  await page.evaluate(() => {
+    document.getElementById('bpm').innerHTML = '148<small>.5</small>';
+    document.getElementById('confidence').hidden = false;
+    document.getElementById('quality').textContent = 'הנמכה משמעותית, לא הסרה מושלמת. שאריות של תופים יישארו.';
+  });
+  for (const [name, width, height] of [['landscape', 800, 360], ['small', 360, 600], ['tall', 412, 915], ['tall-landscape', 915, 412], ['tiny', 320, 568]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(200);
     await shot(name);
-    const fit = await page.evaluate(() => ({ w: document.documentElement.scrollWidth - innerWidth, h: document.documentElement.scrollHeight - innerHeight }));
-    assert.ok(fit.w <= 0 && fit.h <= 0, `${name} גולש: ${JSON.stringify(fit)}`);
+    const bad = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const out = [];
+      for (const e of document.querySelectorAll('#player button, #player input, #player canvas, #player p, #bpm, header button')) {
+        const b = e.getBoundingClientRect();
+        if (b.width && (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5)) out.push(`${e.id} מחוץ למסך`);
+      }
+      const deck = document.querySelector('#player .deck');
+      if (deck.scrollHeight > deck.clientHeight + 1) out.push('הפקדים נגללים');
+      if (Math.max(box('#player .chip').bottom, box('#bpm').bottom) > box('#confidence').top + 1) out.push('האזהרה מכסה את BPM');
+      if (innerHeight > innerWidth && box('#confidence').bottom > box('#player .deck').top) out.push('האזהרה מתחת לפקדים');
+      if (box('#bpm').top < box('#open-library').bottom - 1) out.push('הקצב עולה על הכותרת');
+      if (document.documentElement.scrollWidth > innerWidth) out.push('גלילה לרוחב');
+      return out;
+    });
+    assert.deepEqual(bad, [], `${name}: ${bad}`);
   }
   step('פריסה לרוחב ובמסך קטן בלי גלילה');
   assert.deepEqual(errors, []);
