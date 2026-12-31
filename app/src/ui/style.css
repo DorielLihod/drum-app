@@ -85,7 +85,7 @@ header { display: flex; align-items: center; gap: 8px; min-height: 52px; }
 #master, #metro-volume, #latency, #speed { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
 
 dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 18px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
-dialog[open] { display: grid; gap: 14px; align-content: start; }
+dialog[open] { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 dialog::backdrop { background: rgb(0 0 0 / .7); }
 .songs { list-style: none; margin: 0; padding: 0; }
 .songs li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -110,7 +110,7 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
 #loop-start[data-on] { border-color: var(--brass); color: var(--brass); }
 
 body.watching > header, body.watching > #empty, body.watching > #player { display: none; }
-#video { flex: 1; min-height: 0; display: grid; gap: 12px; grid-template-rows: auto auto minmax(0, 1fr); }
+#video { flex: 1; min-height: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
 /* יוטיוב דורש לפחות 200 על 200 פיקסלים, בלי שום דבר מעל הנגן */
 #video-frame { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
 #video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
@@ -131,7 +131,7 @@ body.watching > header, body.watching > #empty, body.watching > #player { displa
 #toast .btn { flex: none; }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  #video { grid-template-columns: 1.4fr 1fr; grid-template-rows: auto minmax(0, 1fr); column-gap: 20px; }
+  #video { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 20px; }
   #video > .row { grid-column: 1 / -1; }
   #video-frame { aspect-ratio: auto; height: 100%; }
   #video-tap { min-height: 84px; }

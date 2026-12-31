@@ -396,7 +396,7 @@ try {
         this.f = document.createElement('iframe'); this.f.width = o.width; this.f.height = o.height; el.replaceWith(this.f);
         setTimeout(() => o.videoId === 'blocked0000' ? o.events.onError({ data: 150 }) : o.events.onReady({ target: this }), 50);
       }
-      getVideoData() { return { title: 'קליפ בדיקה' }; }
+      getVideoData() { return { title: 'קליפ בדיקה ' + 'עם שם ארוך מאוד '.repeat(6) }; }
       destroy() { window.alive--; this.f.remove(); }
     } };
     setTimeout(() => window.onYouTubeIframeAPIReady(), 10);` }) : r.abort()));
@@ -424,7 +424,7 @@ try {
   assert.match(await text('#video-error'), /לא מאפשר/);
   await page.click('#video-close');
   await watch('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  await page.waitForFunction(() => document.getElementById('video-title').textContent === 'קליפ בדיקה');
+  await page.waitForFunction(() => document.getElementById('video-title').textContent.startsWith('קליפ בדיקה'));
   assert.equal(await page.evaluate(() => window.yt.videoId), 'dQw4w9WgXcQ');
   assert.ok(await page.locator('#video .warning').isVisible());
   for (let i = 0; i < 6; i++) { await page.locator('#video-tap').dispatchEvent('pointerdown'); await page.waitForTimeout(500); }
@@ -438,10 +438,10 @@ try {
     const m = await page.evaluate(() => {
       const f = document.querySelector('#video-frame iframe').getBoundingClientRect();
       const t = document.getElementById('video-tap').getBoundingClientRect();
-      return { w: f.width, h: f.height, over: Math.max(document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth, t.bottom - innerHeight),
+      return { left: f.left, right: f.right, w: f.width, h: f.height, over: Math.max(document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth, t.bottom - innerHeight),
         clear: document.elementFromPoint(f.x + f.width / 2, f.bottom - 5)?.tagName };
     });
-    assert.ok(m.w >= 200 && m.h >= 200 && m.over <= 0 && m.clear === 'IFRAME', `${name}: ${JSON.stringify(m)}`);
+    assert.ok(m.w >= 200 && m.left >= 0 && m.right <= width && m.h >= 200 && m.over <= 0 && m.clear === 'IFRAME', `${name}: ${JSON.stringify(m)}`);
   }
   await page.setViewportSize(view);
   await page.click('#video-close');
@@ -452,6 +452,7 @@ try {
   assert.equal(await page.locator('#video-list li').count(), 1);
   assert.match(await page.locator('#video-list li').innerText(), /קליפ בדיקה[^]*BPM/);
   await shot('videos');
+  assert.ok(await page.evaluate(() => { const d = document.getElementById('videos'); return d.scrollWidth <= d.clientWidth; }), 'שם ארוך מרחיב את הרשימה');
   await page.click('#video-list .pick');
   await page.waitForFunction(() => window.yt?.videoId === 'dQw4w9WgXcQ');
   assert.equal(Number(await text('#video-bpm')), videoBpm);
