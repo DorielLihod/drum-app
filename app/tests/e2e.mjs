@@ -222,6 +222,55 @@ try {
   step('הזזה בחצי פעמה וספירה לאחור');
   step('כפל, חצי, הקשה ותיקון ידני');
 
+  // אימון: מהירות, לולאה ושמירה
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height / 2);
+  await page.click('#open-practice');
+  await page.locator('#speed').evaluate((e) => { e.value = '50'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); });
+  assert.equal(await text('#speed-value'), '50%');
+  await page.click('#loop-end');
+  assert.match(await text('#loop-note'), /קודם מסמנים/);
+  await page.click('#practice-play');
+  await page.waitForTimeout(800);
+  await page.click('#loop-start');
+  const from = await seconds();
+  await page.click('#loop-end');
+  assert.match(await text('#loop-note'), /אחרי ההתחלה/);
+  await page.waitForTimeout(4000);
+  const slow = (await seconds()) - from;
+  assert.ok(slow >= 1 && slow <= 3, `ב-50% עברו ${slow} שניות מתוך 4`);
+  await page.click('#loop-end');
+  assert.equal(await page.locator('#loops li.current').count(), 1);
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(900);
+    const at = await seconds();
+    assert.ok(at >= from - 1 && at <= from + 4, `יצא מהלולאה: ${at}, התחלה ${from}`);
+  }
+  assert.ok((await page.evaluate(() => window.rms())) > 0.005);
+  const label = await page.locator('#loops strong').innerText();
+  await page.locator('#loops .edges .btn').last().click();
+  assert.notEqual(await page.locator('#loops strong').innerText(), label);
+  await page.click('#faster');
+  assert.equal(await text('#speed-value'), '55%');
+  await shot('practice');
+  await page.click('#practice-play');
+  await page.click('#practice [data-close]');
+  assert.match(await text('#unit'), /55%/);
+  assert.equal(await text('#bpm'), '53.6'); // 97.5 במהירות 55%
+  await shot('practice-main');
+  await page.reload();
+  await separated();
+  assert.match(await text('#unit'), /55%/);
+  await page.click('#open-practice');
+  assert.equal(await page.locator('#loops li.current').count(), 1, 'הלולאה לא נשמרה');
+  await page.click('#normal');
+  await page.locator('#loops .pick').click();
+  assert.equal(await page.locator('#loops li.current').count(), 0);
+  await page.locator('#loops li > .btn').click();
+  assert.equal(await page.locator('#loops li').count(), 0);
+  await page.click('#practice [data-close]');
+  assert.equal(await text('#unit'), 'BPM');
+  step('אימון: האטה, לולאה, הזזת הקצה ושמירה לשיר');
+
   await page.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready);
   await page.reload();
   await ctx.setOffline(true);

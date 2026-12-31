@@ -1,4 +1,5 @@
 import { CHUNK, type StereoChunk } from './format';
+import { Splicer, spliceSizes } from './splice';
 
 export interface Track {
   length: number;
@@ -49,6 +50,19 @@ export class PlayerCore {
   private period = 0;
   /** דגימות עד הנקישה הבאה כשהמטרונום מנקש לבד, או -1 */
   private freeLeft = -1;
+  private speed = 1;
+  /** בכמה דגימות השיר מקדים את המהירות המבוקשת. שינוי מהירות נעשה בקפיצות קטנות שמאפסות אותו. */
+  private lag = 0;
+  private retry = 0;
+  private readonly splicer: Splicer;
+  /** המקום הקודם בשיר, שעדיין דועך אחרי קפיצה. שני הערוצים קופצים תמיד יחד. */
+  private tail = 0;
+  private tailLeft = 0;
+  private tailLength = 1;
+  private loopFrom = 0;
+  private loopTo = 0;
+  private inLoop = false;
+  private readonly loopFade: number;
   private readonly smooth: number;
   private readonly fadeStep: number;
 
@@ -56,6 +70,8 @@ export class PlayerCore {
     this.smooth = 1 - Math.exp(-1 / (0.008 * sampleRate));
     this.click = makeClick(sampleRate);
     this.fadeStep = 1 / (0.006 * sampleRate);
+    this.loopFade = Math.round(0.006 * sampleRate);
+    this.splicer = new Splicer(spliceSizes(sampleRate));
   }
 
   load(track: Track, position = 0): void {
@@ -67,7 +83,7 @@ export class PlayerCore {
     this.fade = 0;
     this.countLeft = 0;
     this.freeLeft = -1;
-    this.findBeat();
+    this.moved();
   }
 
   /** מחליף את המקור בערוצים המופרדים בלי לעצור. הסכום זהה, לכן אין קפיצה. */
@@ -86,7 +102,7 @@ export class PlayerCore {
   play(countIn = false): void {
     if (!this.track) return;
     if (this.position >= this.track.length) this.position = 0;
-    this.findBeat();
+    this.moved();
     this.countLeft = 0;
     if (countIn && !this.playing) this.startCount();
     else if (this.freeLeft >= 0) this.joinFree();
@@ -97,6 +113,28 @@ export class PlayerCore {
   pause(): void {
     this.playing = false;
     this.countLeft = 0;
+  }
+
+  /** 1 היא המהירות המקורית */
+  setSpeed(speed: number): void {
+    this.speed = speed;
+    if (speed === 1) this.lag = 0;
+  }
+
+  /** חזרה על קטע. to קטן או שווה ל-from מבטל. */
+  setLoop(from: number, to: number): void {
+    this.loopFrom = Math.max(0, Math.round(from));
+    this.loopTo = Math.round(to);
+    // הסוף סומן ממש עכשיו, תוך כדי ניגון: חוזרים מיד להתחלה
+    this.inLoop = to > from && this.position >= from && this.position < to + CHUNK;
+  }
+
+  /** המיקום השתנה בבת אחת */
+  private moved(): void {
+    this.lag = 0;
+    this.tailLeft = 0;
+    this.inLoop = this.loopTo > this.loopFrom && this.position >= this.loopFrom && this.position < this.loopTo;
+    this.findBeat();
   }
 
   /** מיקומי הפעמות בדגימות, בסדר עולה, ואורך פעמה בדגימות */
@@ -120,9 +158,10 @@ export class PlayerCore {
 
   /** המטרונום מנקש לבד: השיר ממתין פחות מפעמה, ונכנס כך שהפעמות שלו ממשיכות את הנקישות */
   private joinFree(): void {
-    const { period, beats, nextBeat } = this;
+    const { beats, nextBeat } = this;
+    const period = this.period / this.speed;
     if (nextBeat >= beats.length) return;
-    const lead = beats[nextBeat] - this.position;
+    const lead = (beats[nextBeat] - this.position) / this.speed;
     const wait = (((this.freeLeft - lead) % period) + period) % period;
     this.countLeft = Math.round(wait);
     this.countTicks = this.freeLeft < wait ? [Math.round(wait - this.freeLeft)].filter((t) => t > 0) : [];
@@ -137,8 +176,8 @@ export class PlayerCore {
     const { beats } = this;
     const i = Math.min(this.nextBeat, beats.length - 1);
     if (beats.length < 2) return;
-    const period = i > 0 ? beats[i] - beats[i - 1] : beats[1] - beats[0];
-    const lead = Math.max(0, beats[i] - this.position) % period;
+    const period = (i > 0 ? beats[i] - beats[i - 1] : beats[1] - beats[0]) / this.speed;
+    const lead = (Math.max(0, beats[i] - this.position) / this.speed) % period;
     this.countLeft = Math.round(4 * period - lead);
     this.countTicks = [0, 1, 2, 3].map((k) => this.countLeft - Math.round(k * period));
     this.countGain = this.metroTarget || 0.7;
@@ -160,8 +199,7 @@ export class PlayerCore {
     const p = Math.max(0, Math.min(this.track.length, Math.round(position)));
     this.countLeft = 0;
     if (this.fade > 0) this.seekTo = p;
-    else this.position = p;
-    this.findBeat();
+    else { this.position = p; this.moved(); }
   }
 
   /** המיקום לתצוגה: אם יש מעבר שממתין לסוף ההנמכה, היעד שלו */
@@ -169,6 +207,56 @@ export class PlayerCore {
 
   setDrums(gain: number): void { this.drumTarget = gain; }
   setMaster(gain: number): void { this.masterTarget = gain; }
+
+  private jump(to: number, fade: number): void {
+    this.tail = this.position;
+    this.tailLeft = this.tailLength = fade;
+    this.position = to;
+  }
+
+  /** קפיצות בתוך השיר: חזרה לתחילת הלולאה, ותיקון המהירות */
+  private steer(t: Track): void {
+    const { loopFrom, loopTo, loopFade } = this;
+    // מתחילים את המעבר רגע לפני הסוף, כדי שהפעמה הראשונה בלולאה תישמע במלואה
+    if (this.inLoop && this.position >= loopTo - loopFade) {
+      this.jump(Math.max(0, loopFrom - (loopTo - this.position)), loopFade);
+      this.findBeat();
+      return;
+    }
+    if (this.speed === 1 || this.tailLeft > 0) return;
+    const { fade, soft, maxJump } = this.splicer.size;
+    if (Math.abs(this.lag) < soft || --this.retry > 0) return;
+    this.retry = 64;
+    if (this.inLoop && this.position > loopTo - 2 * fade - maxJump) return;
+    if (this.position + maxJump + 2 * fade >= t.length) return;
+    const by = this.splicer.choose(this.position, this.lag, this.window, this.beatBetween);
+    if (by === 0 || this.position + by < 0) return;
+    this.jump(this.position + by, fade);
+    this.lag += by;
+    this.retry = 0;
+  }
+
+  private readonly beatBetween = (from: number, to: number): boolean => {
+    const b = this.beats[this.nextBeat];
+    return b >= from && b <= to;
+  };
+
+  /** מה שנשמע עכשיו, בערוץ אחד, סביב מקום מסוים */
+  private readonly window = (from: number, out: Float32Array): void => {
+    const t = this.track!;
+    const d = this.drumGain;
+    for (let i = 0; i < out.length;) {
+      const p = from + i;
+      if (p < 0) { out[i++] = 0; continue; }
+      if (p >= t.length) { out.fill(0, i); return; }
+      const c = Math.floor(p / CHUNK);
+      const base = t.base[c];
+      const drums = t.drums?.[c];
+      for (let o = p - c * CHUNK; i < out.length && o < base.l.length; o++, i++) {
+        out[i] = (base.l[o] + base.r[o] + (drums ? (drums.l[o] + drums.r[o]) * d : 0)) / 65536;
+      }
+    }
+  };
 
   /** ממלא את הפלט. מחזיר true אם השיר הסתיים במהלך הקריאה. */
   process(outL: Float32Array, outR: Float32Array): boolean {
@@ -193,7 +281,7 @@ export class PlayerCore {
         continue;
       }
       if (this.freeLeft >= 0) {
-        if (this.freeLeft < 1) { this.clickAt = 0; this.counting = false; this.freeLeft += this.period; }
+        if (this.freeLeft < 1) { this.clickAt = 0; this.counting = false; this.freeLeft += this.period / this.speed; }
         this.freeLeft--;
       }
       const up = this.playing && this.seekTo < 0;
@@ -201,7 +289,7 @@ export class PlayerCore {
       if (this.fade === 0 && this.seekTo >= 0) {
         this.position = this.seekTo;
         this.seekTo = -1;
-        this.findBeat();
+        this.moved();
       }
       if (!t || this.fade === 0) { outL[i] = tick; outR[i] = tick; continue; }
       if (this.position >= t.length) {
@@ -210,6 +298,7 @@ export class PlayerCore {
         this.fade = 0;
         continue;
       }
+      if (this.inLoop || this.speed !== 1) this.steer(t);
       const c = Math.floor(this.position / CHUNK);
       const o = this.position - c * CHUNK;
       const g = (this.masterGain * this.fade) / 32768;
@@ -219,6 +308,25 @@ export class PlayerCore {
         l += t.drums[c].l[o] * this.drumGain;
         r += t.drums[c].r[o] * this.drumGain;
       }
+      if (this.tailLeft > 0) {
+        const w = 0.5 - 0.5 * Math.cos((Math.PI * this.tailLeft) / this.tailLength);
+        const tc = Math.floor(this.tail / CHUNK);
+        const to = this.tail - tc * CHUNK;
+        let tl = 0;
+        let tr = 0;
+        if (this.tail < t.length) {
+          tl = t.base[tc].l[to];
+          tr = t.base[tc].r[to];
+          if (t.drums) {
+            tl += t.drums[tc].l[to] * this.drumGain;
+            tr += t.drums[tc].r[to] * this.drumGain;
+          }
+        }
+        l += (tl - l) * w;
+        r += (tr - r) * w;
+        this.tail++;
+        this.tailLeft--;
+      }
       // הנקישה נקבעת לפי מיקום השיר עצמו, ולכן אינה יכולה להיסחף ממנו
       if (this.position >= this.beats[this.nextBeat]) {
         this.nextBeat++;
@@ -227,6 +335,7 @@ export class PlayerCore {
       outL[i] = l * g + tick;
       outR[i] = r * g + tick;
       this.position++;
+      this.lag += 1 - this.speed;
     }
     return ended;
   }

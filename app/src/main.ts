@@ -5,7 +5,7 @@ import { ImportError } from './audio/package';
 import { Player } from './audio/player';
 import { downloadDrive, DRIVE_FOLDER, driveEnabled, DriveError, listDrive, type DriveFile } from './drive';
 import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, shiftHalf, TapTempo, TEMPO_VERSION, trackBeats } from './dsp/tempo';
-import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Song } from './storage/db';
+import { cleanOrphans, deleteSong, getSetting, getSong, listSongs, readChunk, setSetting, updateSong, type Loop, type Song } from './storage/db';
 import { ScreenLock } from './ui/wake-lock';
 import { Waveform } from './ui/waveform';
 import { ProcessingError, redetect, separateSong } from './workers/client';
@@ -128,6 +128,7 @@ async function openSong(id: string): Promise<void> {
   $('title').textContent = s.name;
   $('empty').hidden = true;
   $('player').hidden = false;
+  $('open-practice').hidden = false;
   $('open-library').hidden = false;
   $('quality').textContent = s.separation === 'computer'
     ? 'הופרד במחשב באיכות גבוהה.'
@@ -136,6 +137,8 @@ async function openSong(id: string): Promise<void> {
   wave.setPeaks(s.peaks);
   input('drums').value = String(Math.round(s.drumGain * 100));
   applyDrums();
+  loopStart = null;
+  applyPractice();
   renderTempo();
   renderSeparation();
   try {
@@ -153,6 +156,7 @@ function closeSong(): void {
   localStorage.removeItem('last-song');
   $('title').textContent = 'מתופפים';
   $('player').hidden = true;
+  $('open-practice').hidden = true;
   $('empty').hidden = false;
 }
 
@@ -221,9 +225,10 @@ const PAUSE = 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z';
 player.onchange = () => {
   $('play-icon').setAttribute('d', player.playing ? PAUSE : PLAY);
   $('play').setAttribute('aria-label', player.playing ? 'עצירה' : 'ניגון');
+  $('practice-play').textContent = player.playing ? 'עצירה' : 'ניגון';
   screenLock.set(player.playing || player.ticking);
 };
-$('play').addEventListener('click', () => {
+for (const id of ['play', 'practice-play']) $(id).addEventListener('click', () => {
   if (player.playing) player.pause();
   else void player.play(countIn);
 });
@@ -240,15 +245,15 @@ const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(
 function frame(): void {
   requestAnimationFrame(frame);
   if (!song || !player.length) return;
-  const at = player.position / SAMPLE_RATE;
   wave.setPosition(player.position / player.length);
   const text = clock(wave.shown * (player.length / SAMPLE_RATE));
   if ($('now').textContent !== text) {
     $('now').textContent = text;
+    $('practice-now').textContent = text;
     $('wave').setAttribute('aria-valuenow', String(Math.round(wave.shown * 100)));
     $('wave').setAttribute('aria-valuetext', text);
   }
-  $('bpm').classList.toggle('beat', player.playing && onBeat(at - player.outputLatency - latencyMs / 1000));
+  $('bpm').classList.toggle('beat', player.playing && onBeat(player.heard / SAMPLE_RATE - latencyMs / 1000));
 }
 
 /** האם עברו פחות מ-100ms מאז הפעמה האחרונה */
@@ -271,7 +276,9 @@ const showBpm = (v: number): string => String(Math.round(v * 10) / 10);
 function renderTempo(): void {
   if (!song) return;
   const { bpm, source, confidence, autoBpm } = song.tempo;
-  const [whole, tenth] = showBpm(bpm).split('.');
+  const speed = song.speed ?? 1;
+  const [whole, tenth] = showBpm(bpm * speed).split('.');
+  $('unit').textContent = speed === 1 ? 'BPM' : `BPM · ${Math.round(speed * 100)}%`;
   $('bpm').textContent = whole;
   if (tenth) {
     const small = document.createElement('small');
@@ -358,6 +365,135 @@ function renderLatency(): void {
 }
 input('latency').addEventListener('input', () => { latencyMs = Number(input('latency').value); renderLatency(); });
 input('latency').addEventListener('change', () => void setSetting('latency-extra', latencyMs));
+
+// ---------- אימון: מהירות ולולאות ----------
+
+let loopStart: number | null = null;
+
+const activeLoop = (): Loop | null => song?.loops?.[song.loop ?? -1] ?? null;
+
+/** מעביר לנגן את הגדרות האימון של השיר, ומעדכן את התצוגה */
+function applyPractice(): void {
+  if (!song) return;
+  const speed = song.speed ?? 1;
+  const loop = activeLoop();
+  player.setSpeed(speed);
+  player.setLoop(loop && { from: loop.from * SAMPLE_RATE, to: loop.to * SAMPLE_RATE });
+  const seconds = song.length / SAMPLE_RATE;
+  wave.setLoop(loop && { from: loop.from / seconds, to: loop.to / seconds });
+  $('open-practice').toggleAttribute('data-on', speed !== 1 || loop !== null);
+  const percent = Math.round(speed * 100);
+  input('speed').value = String(percent);
+  $('speed-value').textContent = `${percent}%`;
+  $('speed-note').textContent = percent < 70 ? 'גובה הצליל לא משתנה. בהאטה כזו השיר יישמע פחות נקי.' : 'גובה הצליל לא משתנה.';
+  renderLoops();
+}
+
+function setSpeed(percent: number): void {
+  if (!song) return;
+  song.speed = Math.min(120, Math.max(50, percent)) / 100;
+  applyPractice();
+  renderTempo();
+}
+const saveSpeed = (): void => { if (song) void updateSong(song.id, { speed: song.speed }); };
+input('speed').addEventListener('input', () => setSpeed(Number(input('speed').value)));
+input('speed').addEventListener('change', saveSpeed);
+for (const [id, to] of [['slower', (v: number) => v - 5], ['normal', () => 100], ['faster', (v: number) => v + 5]] as const) {
+  $(id).addEventListener('click', () => { setSpeed(to(Number(input('speed').value))); saveSpeed(); });
+}
+
+function saveLoops(loops: Loop[], active: number | null): void {
+  if (!song) return;
+  song.loops = loops;
+  song.loop = active;
+  applyPractice();
+  void updateSong(song.id, { loops, loop: active });
+}
+
+/** הפעמה הקרובה, כדי שהחזרה תישאר בקצב. by מזיז בפעמות. */
+function snap(seconds: number, by = 0): number {
+  const { beats } = song!.tempo;
+  const end = song!.length / SAMPLE_RATE;
+  if (beats.length < 2) return Math.min(end, Math.max(0, seconds + by * 0.5));
+  let near = 0;
+  for (let i = 1; i < beats.length; i++) if (Math.abs(beats[i] - seconds) < Math.abs(beats[near] - seconds)) near = i;
+  return beats[Math.min(beats.length - 1, Math.max(0, near + by))];
+}
+const MIN_LOOP = 0.4;
+
+const clockTenth = (s: number): string => `${clock(s)}.${Math.floor((s % 1) * 10)}`;
+
+function renderLoops(): void {
+  if (!song) return;
+  $('loop-start').toggleAttribute('data-on', loopStart !== null);
+  $('loop-note').textContent = loopStart !== null
+    ? `ההתחלה סומנה ב-${clockTenth(loopStart)}. עכשיו לוחצים "סוף כאן".`
+    : song.loops?.length ? 'לחיצה על קטע מפעילה או מכבה אותו.' : 'מנגנים, ולוחצים "התחלה כאן" ואז "סוף כאן". הסימון נצמד לפעמה הקרובה.';
+  const loops = song.loops ?? [];
+  $('loops').replaceChildren(...loops.map((l, i) => {
+    const on = song!.loop === i;
+    const li = document.createElement('li');
+    li.classList.toggle('current', on);
+    const button = (text: string, label: string, run: () => void, className = 'btn'): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.className = className;
+      b.textContent = text;
+      if (label) b.setAttribute('aria-label', label);
+      b.addEventListener('click', run);
+      return b;
+    };
+    const pick = button('', '', () => {
+      saveLoops(loops, on ? null : i);
+      if (!on) player.seek(l.from * SAMPLE_RATE);
+    }, 'pick');
+    pick.setAttribute('aria-pressed', String(on));
+    const name = document.createElement('strong');
+    name.textContent = `${clockTenth(l.from)} עד ${clockTenth(l.to)}`;
+    const info = document.createElement('span');
+    info.className = 'note';
+    info.textContent = `${Math.round((l.to - l.from) * song!.tempo.bpm / 60)} פעמות${on ? ' · פועל' : ''}`;
+    pick.append(name, info);
+    li.append(pick, button('מחיקה', '', () => {
+      const active = song!.loop ?? null;
+      saveLoops(loops.filter((_, k) => k !== i), active === null || active === i ? null : active > i ? active - 1 : active);
+    }));
+    if (on) {
+      const edges = document.createElement('div');
+      edges.className = 'edges';
+      for (const [edge, title] of [['from', 'התחלה'], ['to', 'סוף']] as const) {
+        const move = (by: number) => (): void => {
+          const next = { ...l, [edge]: snap(l[edge], by) };
+          if (next.to - next.from >= MIN_LOOP) saveLoops(loops.map((v, k) => (k === i ? next : v)), i);
+        };
+        const label = document.createElement('span');
+        label.className = 'note';
+        label.textContent = title;
+        edges.append(label, button('פעמה אחורה', `${title}: פעמה אחורה`, move(-1)), button('פעמה קדימה', `${title}: פעמה קדימה`, move(1)));
+      }
+      li.append(edges);
+    }
+    return li;
+  }));
+}
+
+$('loop-start').addEventListener('click', () => {
+  if (!song) return;
+  loopStart = snap(player.heard / SAMPLE_RATE);
+  // כדי להמשיך הלאה אל הסוף החדש, הלולאה הקודמת נעצרת
+  if (activeLoop()) saveLoops(song.loops!, null);
+  else renderLoops();
+});
+$('loop-end').addEventListener('click', () => {
+  if (!song) return;
+  if (loopStart === null) { $('loop-note').textContent = 'קודם מסמנים איפה הקטע מתחיל, עם "התחלה כאן".'; return; }
+  const to = snap(player.heard / SAMPLE_RATE);
+  if (to - loopStart < MIN_LOOP) { $('loop-note').textContent = 'הסוף צריך לבוא אחרי ההתחלה, לפחות פעמה אחת אחריה.'; return; }
+  const loops = [...(song.loops ?? []), { from: loopStart, to }];
+  loopStart = null;
+  saveLoops(loops, loops.length - 1);
+  player.seek(loops[loops.length - 1].from * SAMPLE_RATE);
+});
+$('open-practice').addEventListener('click', () => { applyPractice(); $<HTMLDialogElement>('practice').showModal(); });
 
 // ---------- רשימת שירים ----------
 

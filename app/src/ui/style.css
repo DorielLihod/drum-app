@@ -15,7 +15,8 @@ body {
 h1, h2, p { margin: 0; }
 h1 { font-size: 20px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 { font-size: 24px; }
-header { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+h3 { font-size: 20px; margin: 0; }
+header { display: flex; align-items: center; gap: 8px; min-height: 52px; }
 .note { color: var(--dim); font-size: 14px; font-weight: 400; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
@@ -81,7 +82,7 @@ header { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 #play svg { width: 48px; height: 48px; fill: currentColor; display: block; margin: auto; }
 #master-box { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 16px; font-size: 16px; }
 #metronome { touch-action: none; }
-#master, #metro-volume, #latency { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
+#master, #metro-volume, #latency, #speed { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); touch-action: none; }
 
 dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 18px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
 dialog[open] { display: grid; gap: 14px; align-content: start; }
@@ -100,6 +101,13 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #tempo .pair .btn { min-height: 64px; font-size: 24px; }
 #tap { min-height: 110px; }
+#open-practice[data-on] { color: var(--brass); border-color: var(--brass); }
+#practice > .row:nth-of-type(2) { font-size: 24px; font-weight: 700; }
+.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.three .btn, #practice .pair .btn { min-height: 64px; font-size: 20px; padding: 0 8px; }
+#loops li { flex-wrap: wrap; }
+#loops .edges { flex-basis: 100%; display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px; align-items: center; }
+#loop-start[data-on] { border-color: var(--brass); color: var(--brass); }
 
 #busy { position: fixed; inset: 0; background: rgb(16 18 20 / .92); display: flex; flex-direction: column; gap: 20px; align-items: center; justify-content: center; font-size: 22px; z-index: 5; }
 .spinner { width: 56px; height: 56px; border-radius: 50%; border: 6px solid var(--line); border-top-color: var(--brass); animation: spin 1s linear infinite; }

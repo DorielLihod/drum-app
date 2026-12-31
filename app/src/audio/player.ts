@@ -9,6 +9,8 @@ export type ToWorklet =
   | { type: 'seek'; position: number }
   | { type: 'drums' | 'master' | 'metronome'; gain: number }
   | { type: 'beats'; beats: number[]; period: number }
+  | { type: 'speed'; speed: number }
+  | { type: 'loop'; from: number; to: number }
   | { type: 'play'; countIn: boolean }
   | { type: 'pause' | 'unload' | 'free' };
 export interface FromWorklet { position: number; waiting: number; playing: boolean; time: number; ended: boolean }
@@ -43,6 +45,8 @@ export class Player {
   private suspendTimer = 0;
   private beats: number[] = [];
   private period = 0;
+  private rate = 1;
+  private loop = { from: 0, to: 0 };
   private gains = { drums: 1, master: 1, metronome: 0 };
 
   private init(): Promise<AudioWorkletNode> {
@@ -76,6 +80,8 @@ export class Player {
       this.send({ type: 'master', gain: this.gains.master });
       this.send({ type: 'metronome', gain: this.gains.metronome });
       this.send({ type: 'beats', beats: this.beats, period: this.period });
+      this.send({ type: 'speed', speed: this.rate });
+      this.send({ type: 'loop', ...this.loop });
       return node;
     })();
     this.ready.catch(() => { this.ready = null; });
@@ -197,6 +203,24 @@ export class Player {
     this.send({ type: which, gain });
   }
 
+  /** 1 היא המהירות המקורית. גובה הצליל לא משתנה. */
+  setSpeed(speed: number): void {
+    this.last = { ...this.last, position: this.position, waiting: 0, time: this.ctx?.currentTime ?? 0 };
+    this.rate = speed;
+    this.send({ type: 'speed', speed });
+  }
+
+  /** חזרה על קטע, בדגימות. null מבטל. */
+  setLoop(loop: { from: number; to: number } | null): void {
+    this.loop = loop ? { from: Math.round(loop.from), to: Math.round(loop.to) } : { from: 0, to: 0 };
+    this.send({ type: 'loop', ...this.loop });
+  }
+
+  /** המקום בשיר שנשמע ברגע זה, בדגימות: מה שהנגן כבר שלח פחות מה שעוד בדרך לאוזן */
+  get heard(): number {
+    return this.playing ? Math.max(0, this.position - this.outputLatency * this.rate * SAMPLE_RATE) : this.position;
+  }
+
   /** מיקומי הפעמות בשניות, למטרונום ולספירה לאחור */
   setBeats(seconds: number[], bpm: number): void {
     this.beats = seconds.map((s) => Math.max(0, Math.round(s * SAMPLE_RATE)));
@@ -209,6 +233,9 @@ export class Player {
     const { position, waiting, playing, time } = this.last;
     if (!playing || !this.ctx) return position;
     const passed = (this.ctx.currentTime - time) * SAMPLE_RATE - waiting; // בספירה לאחור השיר עוד עומד
-    return Math.min(this.length, position + Math.max(0, passed));
+    const now = position + Math.max(0, passed) * this.rate;
+    const { from, to } = this.loop;
+    if (to > from && position >= from && position < to && now >= to) return from + ((now - from) % (to - from));
+    return Math.min(this.length, now);
   }
 }

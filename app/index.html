@@ -32,6 +32,7 @@
 
   <header>
     <h1 id="title">מתופפים</h1>
+    <button id="open-practice" class="btn" hidden>אימון</button>
     <button id="open-library" class="btn" hidden>שירים</button>
   </header>
 
@@ -47,7 +48,7 @@
     <section id="tempo-box" aria-label="קצב">
       <button id="open-tempo" aria-label="קצב ומטרונום">
         <span id="bpm" dir="ltr">–</span>
-        <span class="unit">BPM</span>
+        <span class="unit" id="unit">BPM</span>
       </button>
       <p id="confidence" hidden>הזיהוי לא בטוח. כדאי לבדוק</p>
     </section>
@@ -105,6 +106,23 @@
     <p id="drive-note" class="note" role="status"></p>
     <button id="drive-all" class="btn primary big" hidden></button>
     <ul id="drive-songs" class="songs"></ul>
+  </dialog>
+
+  <dialog id="practice" aria-labelledby="practice-title">
+    <div class="row"><h2 id="practice-title">אימון</h2><button class="btn" data-close>סגירה</button></div>
+    <div class="row"><label for="speed">מהירות</label><output id="speed-value" dir="ltr">100%</output></div>
+    <input id="speed" type="range" min="50" max="120" step="1" value="100" dir="ltr" />
+    <div class="three" dir="ltr">
+      <button id="slower" class="btn" aria-label="האטה ב-5%">−5</button>
+      <button id="normal" class="btn">100%</button>
+      <button id="faster" class="btn" aria-label="האצה ב-5%">+5</button>
+    </div>
+    <p id="speed-note" class="note"></p>
+    <div class="row"><h3>לולאה</h3><span class="note" dir="ltr" id="practice-now">0:00</span></div>
+    <button id="practice-play" class="btn primary big"></button>
+    <div class="pair"><button id="loop-start" class="btn">התחלה כאן</button><button id="loop-end" class="btn">סוף כאן</button></div>
+    <p id="loop-note" class="note" role="status"></p>
+    <ul id="loops" class="songs"></ul>
   </dialog>
 
   <dialog id="tempo" aria-labelledby="tempo-title">

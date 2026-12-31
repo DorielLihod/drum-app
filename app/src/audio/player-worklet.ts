@@ -45,6 +45,8 @@ class PlayerProcessor extends AudioWorkletProcessor {
       case 'metronome': core.setMetronome(m.gain); return;
       case 'beats': core.setBeats(m.beats, m.period); return;
       case 'free': core.startFree(); return;
+      case 'speed': core.setSpeed(m.speed); return;
+      case 'loop': core.setLoop(m.from, m.to); return;
       case 'master': core.setMaster(m.gain); return;
     }
     this.report(false);

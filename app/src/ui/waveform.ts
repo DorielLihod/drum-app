@@ -5,6 +5,7 @@ export class Waveform {
   private fraction = 0;
   private drag: number | null = null;
   private drawn = '';
+  private loop: { from: number; to: number } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     new ResizeObserver(() => this.draw(true)).observe(canvas);
@@ -45,6 +46,12 @@ export class Waveform {
     this.draw(true);
   }
 
+  /** קטע מסומן, כחלקים מאורך השיר */
+  setLoop(loop: { from: number; to: number } | null): void {
+    this.loop = loop;
+    this.draw(true);
+  }
+
   setPosition(fraction: number): void {
     this.fraction = fraction;
     this.draw();
@@ -63,6 +70,10 @@ export class Waveform {
     canvas.height = h;
     const g = canvas.getContext('2d')!;
     if (!peaks) return;
+    if (this.loop) {
+      g.fillStyle = 'rgb(242 181 68 / .22)';
+      g.fillRect(this.loop.from * w, 0, Math.max(2 * dpr, (this.loop.to - this.loop.from) * w), h);
+    }
     const step = 4 * dpr;
     const bars = Math.floor(w / step);
     for (let i = 0; i < bars; i++) {

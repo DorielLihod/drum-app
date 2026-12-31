@@ -11,6 +11,8 @@ export interface SongTempo {
   version?: number;
 }
 
+export interface Loop { from: number; to: number }
+
 export interface Song {
   id: string;
   name: string;
@@ -25,6 +27,12 @@ export interface Song {
   envelope: Float32Array<ArrayBuffer>;
   peaks: Uint8Array<ArrayBuffer>;
   drumGain: number;
+  /** מהירות הניגון. חסר: 1 */
+  speed?: number;
+  /** קטעים לחזרה, בשניות */
+  loops?: Loop[];
+  /** הקטע הפעיל ברשימה, אם יש */
+  loop?: number | null;
   /** הקובץ ב-Google Drive שממנו השיר הורד */
   driveKey?: string;
 }
