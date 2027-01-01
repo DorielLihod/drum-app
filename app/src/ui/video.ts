@@ -4,7 +4,9 @@ import { BeatList } from '../dsp/beat-list';
 import { Heard } from '../dsp/heard';
 import { TAP_GAP, TapGrid } from '../dsp/tap-grid';
 import { LOW_CONFIDENCE, MAX_BPM, MIN_BPM, TapTempo } from '../dsp/tempo';
+import { fillRange } from './range';
 import { openPlayer, VideoError, videoId, type Video, type YouTubePlayer } from '../youtube';
+import { saveSearchKey, SearchError, searchKey, searchVideos, type Found } from '../youtube-search';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const KEY = 'videos';
@@ -27,6 +29,8 @@ export class VideoScreen {
   /** הקשה כשהסרטון עומד: רק BPM, בלי מקום בסרטון */
   private taps = new TapTempo();
   private grid = new TapGrid();
+  /** עוצמת הסרטון, באחוזים */
+  private sound = 100;
   private metronome = new VideoMetronome(() => this.beats ?? this.grid);
   /** פעמות שזוהו בהאזנה. כשיש כאלה הן קובעות, ולא ההקשות */
   private beats: BeatList | null = null;
@@ -39,32 +43,64 @@ export class VideoScreen {
   /** מתקדם בכל פתיחה וסגירה, כדי שתשובה מאוחרת של יוטיוב לא תשפיע על מסך אחר */
   private turn = 0;
 
+  private found: Found[] = [];
+  /** מתקדם בכל חיפוש, כדי שתשובה מאוחרת לא תחליף חיפוש חדש יותר */
+  private searches = 0;
+
   constructor() {
     for (const b of document.querySelectorAll<HTMLElement>('.open-videos')) b.addEventListener('click', () => this.showList());
     $('video-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const id = videoId($<HTMLInputElement>('video-link').value);
-      if (!id) {
-        $('video-note').textContent = 'זה לא נראה כמו קישור לסרטון. ביוטיוב לוחצים "שיתוף" ואז "העתקת קישור", ומדביקים כאן.';
+      const text = $<HTMLInputElement>('video-link').value.trim();
+      if (!text) return;
+      const id = videoId(text);
+      if (id) {
+        this.found = [];
+        void this.open(load().find((v) => v.id === id) ?? { id, name: 'סרטון יוטיוב', bpm: null });
+      } else if (/^https?:|youtu\.?be/i.test(text) && !/\s/.test(text)) {
+        $('video-note').textContent = 'זה לא נראה כמו קישור לסרטון. אפשר לחפש לפי שם השיר, או ללחוץ ביוטיוב "שיתוף" ואז "העתקת קישור", ולהדביק כאן.';
+      } else void this.search(text);
+    });
+    // ניקוי התיבה מחזיר לרשימה השמורה
+    $('video-link').addEventListener('input', () => { if (!$<HTMLInputElement>('video-link').value) this.clearSearch(); });
+    $('video-key').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = $<HTMLInputElement>('video-key-input');
+      if (!saveSearchKey(input.value)) {
+        $('video-note').textContent = 'זה לא נראה כמו מפתח. מעתיקים אותו מ-Google Cloud עם כפתור ההעתקה ומדביקים כאן.';
         return;
       }
-      void this.open(load().find((v) => v.id === id) ?? { id, name: 'סרטון יוטיוב', bpm: null });
+      input.value = '';
+      $('video-key').hidden = true;
+      $('video-note').textContent = 'המפתח נשמר.';
+      const text = $<HTMLInputElement>('video-link').value.trim();
+      if (text) void this.search(text);
     });
     $('video-close').addEventListener('click', () => this.close());
     $('video-tap').addEventListener('pointerdown', (e) => this.tap(e.timeStamp));
 
     const m = this.metronome;
     m.on = localStorage.getItem('video-metronome') !== '0';
-    m.volume = Number(localStorage.getItem('video-volume') ?? 70) / 100;
     $('video-metronome').addEventListener('click', () => {
       m.on = !m.on;
       m.wake();
       localStorage.setItem('video-metronome', String(Number(m.on)));
       this.render();
     });
-    const volume = $<HTMLInputElement>('video-volume');
-    volume.value = String(Math.round(m.volume * 100));
-    volume.addEventListener('input', () => { m.volume = Number(volume.value) / 100; localStorage.setItem('video-volume', volume.value); });
+    for (const [id, set] of [['video-volume', (v: number) => { m.volume = v / 100; }], ['video-sound', (v: number) => { this.sound = v; this.applySound(); }]] as const) {
+      const slider = $<HTMLInputElement>(id);
+      const apply = (): void => { set(Number(slider.value)); $(`${id}-value`).textContent = `${slider.value}%`; };
+      slider.value = localStorage.getItem(id) ?? slider.value;
+      slider.addEventListener('input', () => { apply(); localStorage.setItem(id, slider.value); });
+      apply();
+      fillRange(slider);
+    }
+    // באייפון העוצמה נעולה, והנגן של יוטיוב לא מדווח על זה. בודקים על נגן ריק
+    const test = document.createElement('video');
+    test.volume = 0.5;
+    const locked = test.volume !== 0.5;
+    $<HTMLInputElement>('video-sound').disabled = locked;
+    $('video-locked').hidden = !locked;
     for (const [id, by] of [['video-earlier', -10], ['video-later', 10]] as const) {
       $(id).addEventListener('click', () => {
         const ms = Math.min(400, Math.max(-400, Math.round(m.nudge * 1000) + by));
@@ -101,6 +137,9 @@ export class VideoScreen {
     requestAnimationFrame(flash);
   }
 
+  /** בזמן האזנה הסרטון בעוצמה מלאה, כדי שהמיקרופון ישמע אותו */
+  private applySound(): void { this.player?.setVolume(this.listener ? 100 : this.sound); }
+
   private get active(): BeatList | TapGrid { return this.beats ?? this.grid; }
 
   /** בהקשה הכיוון מתקן את היד, ובהאזנה רק את הבלוטוס. לכן הם נשמרים בנפרד. */
@@ -118,6 +157,7 @@ export class VideoScreen {
     metronome.wake();
     const listener = new VideoListener(metronome, this.heard);
     this.listener = listener;
+    this.applySound();
     metronome.muted = true;
     $('video-error').textContent = '';
     this.stage = 'מבקש את המיקרופון…';
@@ -155,6 +195,7 @@ export class VideoScreen {
     this.saveHeard(id);
     if (this.listener) return; // בינתיים התחילה האזנה חדשה
     this.metronome.muted = false;
+    this.applySound();
     if (this.current) this.render();
   }
 
@@ -224,9 +265,82 @@ export class VideoScreen {
     this.update({ bpm, anchors, beats: this.beats?.beats });
   }
 
-  private showList(): void {
+  private async search(text: string): Promise<void> {
+    const note = $('video-note');
+    if (!searchKey()) {
+      note.textContent = '';
+      $('video-key').hidden = false;
+      $('video-key-input').focus();
+      return;
+    }
+    const turn = ++this.searches;
+    $('video-link').blur(); // סוגר את המקלדת, שמסתירה את התוצאות
+    $('video-key').hidden = true;
+    note.textContent = 'מחפש…';
+    try {
+      const found = await searchVideos(text);
+      if (turn !== this.searches) return;
+      this.found = found;
+      $<HTMLAnchorElement>('video-more').href = `https://www.youtube.com/results?${new URLSearchParams({ search_query: text })}`;
+      note.textContent = found.length ? '' : 'לא נמצאו סרטונים. כדאי לנסות שם אחר, או להוסיף את שם המבצע.';
+    } catch (e) {
+      if (turn !== this.searches) return;
+      if (!(e instanceof SearchError)) console.error(e);
+      this.found = [];
+      note.textContent = e instanceof SearchError ? e.message : 'משהו השתבש בחיפוש. אפשר לנסות שוב.';
+      if (e instanceof SearchError && e.badKey) $('video-key').hidden = false;
+    }
+    this.renderFound();
+  }
+
+  private clearSearch(): void {
+    this.searches++;
+    this.found = [];
     $('video-note').textContent = '';
-    $<HTMLInputElement>('video-link').value = '';
+    $('video-key').hidden = true;
+    this.renderFound();
+  }
+
+  private renderFound(): void {
+    $('video-found').hidden = !this.found.length;
+    $('video-mine').hidden = !load().length;
+    $('video-results').replaceChildren(...this.found.map((f) => {
+      const li = document.createElement('li');
+      const pick = document.createElement('button');
+      pick.className = 'pick';
+      const thumb = document.createElement('span');
+      thumb.className = 'thumb';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = f.thumb;
+      img.addEventListener('error', () => img.remove());
+      thumb.append(img);
+      if (f.length) {
+        const time = document.createElement('time');
+        time.textContent = f.length;
+        thumb.append(time);
+      }
+      const text = document.createElement('span');
+      const name = document.createElement('strong');
+      name.dir = 'auto';
+      name.textContent = f.name;
+      const channel = document.createElement('span');
+      channel.className = 'note';
+      channel.textContent = f.channel;
+      text.append(name, channel);
+      pick.append(thumb, text);
+      pick.addEventListener('click', () => void this.open(load().find((v) => v.id === f.id) ?? { id: f.id, name: f.name, bpm: null }));
+      li.append(pick);
+      return li;
+    }));
+  }
+
+  private showList(): void {
+    // אחרי בחירה מתוך חיפוש התוצאות נשארות, כדי שאפשר יהיה לנסות סרטון אחר בלי לחפש שוב
+    if (!this.found.length) {
+      $<HTMLInputElement>('video-link').value = '';
+      this.clearSearch();
+    } else this.renderFound();
     this.renderList();
     $<HTMLDialogElement>('library').close();
     $<HTMLDialogElement>('videos').showModal();
@@ -243,7 +357,7 @@ export class VideoScreen {
       info.className = 'note';
       info.textContent = v.bpm ? `${v.bpm} BPM` : 'עוד לא הוקש קצב';
       pick.append(name, info);
-      pick.addEventListener('click', () => void this.open(v));
+      pick.addEventListener('click', () => { this.found = []; void this.open(v); });
       const del = document.createElement('button');
       del.className = 'btn';
       del.textContent = 'מחיקה';
@@ -256,6 +370,7 @@ export class VideoScreen {
         save(load().filter((x) => x.id !== v.id));
         localStorage.removeItem(HEARD + v.id);
         this.renderList();
+        $('video-mine').hidden = !load().length;
       });
       li.append(pick, del);
       return li;
@@ -325,6 +440,7 @@ export class VideoScreen {
           if (turn !== this.turn) return;
           this.update(title ? { name: title } : {});
           this.metronome.attach(player);
+          player.setVolume(this.sound);
         },
         playing: (on) => { if (turn === this.turn) this.onplaying(on); },
         ended: () => { if (turn === this.turn && this.listener && !this.stage) void this.stopListening(); },

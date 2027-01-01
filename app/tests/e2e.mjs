@@ -403,6 +403,7 @@ try {
       getPlaybackRate() { return 1; }
       pauseVideo() { this.set(2); }
       playVideo() { this.set(1); }
+      setVolume(v) { this.volume = v; }
       seekTo(v) { this.set(this.st, v); }
       getDuration() { return this.st === 5 ? 0 : 200; }
       destroy() { window.alive--; this.f.remove(); }
@@ -416,7 +417,7 @@ try {
   };
   const known = errors.length;
   await page.click('#play');
-  await watch('סתם טקסט');
+  await watch('https://youtube.com/abc');
   assert.match(await text('#video-note'), /קישור/);
   await page.fill('#video-link', 'https://youtu.be/dQw4w9WgXcQ?si=x');
   await page.click('#video-form button');
@@ -463,6 +464,11 @@ try {
   await clicks();
   await page.waitForTimeout(1500);
   assert.equal((await clicks()).length, 0, 'נקישות כשהסרטון עצור');
+  const slide = (id, v) => page.locator(id).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input')); }, v);
+  await slide('#video-sound', 35);
+  await slide('#video-volume', 250);
+  assert.equal(await page.evaluate(() => window.vid.volume), 35);
+  assert.equal(await text('#video-volume-value'), '250%');
   await page.click('#video summary');
   await page.click('#video-later');
   assert.equal(await text('#video-nudge'), '10 ms');
@@ -499,6 +505,7 @@ try {
   await page.click('#video-list .pick');
   await page.waitForFunction(() => window.yt?.videoId === 'dQw4w9WgXcQ');
   assert.equal(Number(await text('#video-bpm')), kept);
+  await page.waitForFunction(() => window.vid.volume === 35, null, { timeout: 3000 }); // העוצמה נשמרה
   assert.ok(await page.locator('#video-shift').isEnabled(), 'הפעמות לא נשמרו');
   assert.equal(await text('#video-nudge'), '10 ms');
   await page.click('#video summary');
@@ -540,7 +547,9 @@ try {
   assert.equal(await text('#video-bpm'), '100');
   // המיקרופון המדומה של Chrome לא שומע את הרמקול, כמו כשהצליל יוצא לאוזניות
   await page.click('#video-listen');
+  assert.equal(await page.evaluate(() => window.vid.volume), 100, 'המיקרופון צריך לשמוע את הסרטון בעוצמה מלאה');
   await page.waitForFunction(() => document.getElementById('video-error').textContent, null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.vid.volume), 35);
   assert.match(await text('#video-error'), /לא שומע את הרמקול/);
   assert.equal(await text('#video-bpm'), '100', 'האזנה שנכשלה מחקה את הקצב');
   assert.match(await text('#video-listen'), /המשך/);
@@ -554,6 +563,62 @@ try {
   assert.equal(await page.locator('#video-list li').count(), 0);
   await page.click('#videos [data-close]');
   step('יוטיוב (מדומה): קישור שגוי, בלי אינטרנט, סרטון חסום, מטרונום לפי הקשה ולפי זיהוי, מיקרופון שלא שומע, שמירה ומחיקה');
+
+  // חיפוש מדומה, לפי התשובות של YouTube Data API
+  {
+    const asked = [];
+    await ctx.route('https://i.ytimg.com/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#7a3b2e"/><circle cx="160" cy="90" r="50" fill="#e0b354"/></svg>' }));
+    await ctx.route('https://www.googleapis.com/youtube/v3/**', (r) => {
+      const u = new URL(r.request().url());
+      asked.push(u);
+      if (u.searchParams.get('key').startsWith('AIzaBad')) return r.fulfill({ status: 400, json: { error: { code: 400, details: [{ reason: 'API_KEY_INVALID' }] } } });
+      if (u.searchParams.get('q') === 'מכסה') return r.fulfill({ status: 403, json: { error: { code: 403, errors: [{ reason: 'quotaExceeded' }] } } });
+      if (u.pathname.endsWith('/videos')) return r.fulfill({ json: { items: u.searchParams.get('id').split(',').map((id) => ({ id, contentDetails: { duration: 'PT3M45S' } })) } });
+      const names = ['פוקר - הקליפ הרשמי', 'Rock &amp; Roll &#39;Live&#39; at the Very Long Festival Name With Many Words', 'שיר שלישי', 'שיר רביעי', 'שיר חמישי', 'שיר שישי'];
+      return r.fulfill({ json: { items: names.map((title, i) => ({ id: { videoId: `result0000${i}` }, snippet: { title, channelTitle: 'ערוץ בדיקה', thumbnails: { medium: { url: `https://i.ytimg.com/vi/${i}/mqdefault.jpg` } } } })) } });
+    });
+    const before = errors.length;
+    await watch('פוקר');
+    assert.equal(asked.length, 0);
+    await shot('search-key');
+    await page.fill('#video-key-input', 'קצר');
+    await page.click('#video-key button');
+    assert.match(await text('#video-note'), /לא נראה כמו מפתח/);
+    await page.fill('#video-key-input', 'AIzaBad' + 'x'.repeat(32));
+    await page.click('#video-key button');
+    await page.waitForFunction(() => /לא מכיר/.test(document.getElementById('video-note').textContent));
+    await page.fill('#video-key-input', ' AIzaGood' + 'x'.repeat(31) + ' ');
+    await page.click('#video-key button');
+    await page.waitForSelector('#video-results li');
+    assert.ok(await page.locator('#video-key').isHidden());
+    assert.equal(await page.locator('#video-results li').count(), 6);
+    assert.match(await page.locator('#video-results li').nth(1).innerText(), /Rock & Roll 'Live'/);
+    assert.equal(await page.locator('#video-results time').first().innerText(), '3:45');
+    const q = asked.findLast((u) => u.pathname.endsWith('/search')).searchParams;
+    assert.deepEqual([q.get('q'), q.get('type'), q.get('videoEmbeddable')], ['פוקר', 'video', 'true']);
+    assert.ok(await page.evaluate(() => { const d = document.getElementById('videos'); return d.scrollWidth <= d.clientWidth; }), 'התוצאות רחבות מהמסך');
+    await page.waitForTimeout(300);
+    await shot('search');
+    const count = asked.length;
+    await page.locator('#video-results .pick').nth(2).click();
+    await page.waitForFunction(() => window.yt?.videoId === 'result00002');
+    await page.waitForFunction(() => document.getElementById('video-title').textContent.startsWith('קליפ בדיקה'));
+    await page.click('#video-close');
+    await page.click('#open-library');
+    await page.tap('#library .open-videos');
+    assert.equal(await page.locator('#video-results li').count(), 6, 'התוצאות נשארות אחרי בחירה');
+    assert.equal(asked.length, count, 'חיפוש מיותר');
+    await page.fill('#video-link', '');
+    assert.ok(await page.locator('#video-found').isHidden());
+    await page.fill('#video-link', 'מכסה');
+    await page.press('#video-link', 'Enter');
+    await page.waitForFunction(() => /10:00/.test(document.getElementById('video-note').textContent));
+    await page.click('#video-list .btn');
+    await page.click('#video-list .btn');
+    await page.click('#videos [data-close]');
+    errors.length = before; // שגיאות הרשת שיזמנו
+    step('חיפוש ביוטיוב (מדומה): מפתח, תוצאות, בחירה, מכסה');
+  }
 
   // שיר שנשמר בגרסה קודמת, עם פעמות שזזו: בפתיחה הן מחושבות מחדש
   const stored = (change) => page.evaluate((change) => new Promise((done, fail) => {

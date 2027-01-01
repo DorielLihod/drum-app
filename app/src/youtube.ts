@@ -42,6 +42,7 @@ export interface YouTubePlayer {
   getPlayerState(): number;
   playVideo(): void;
   pauseVideo(): void;
+  setVolume(percent: number): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   getDuration(): number;
   /** לא מתועד רשמית, ולכן לא מניחים שהוא קיים */

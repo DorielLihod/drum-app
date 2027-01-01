@@ -7,6 +7,8 @@ export interface VideoBeats { readonly empty: boolean; next(time: number): numbe
 
 export interface VideoTime { getCurrentTime(): number; getPlaybackRate(): number; getPlayerState(): number }
 
+/** עד כמה אפשר להגביר את הנקישה מעל העוצמה הרגילה */
+export const MAX_VOLUME = 3;
 const EVERY = 40;
 const AHEAD = 0.25;
 const PLAYING = 1;
@@ -18,7 +20,8 @@ const PLAYING = 1;
 export class VideoMetronome {
   /** שמיעה בפועל, אחרי כיוון ידני. חיובי: הנקישה מאוחרת יותר */
   nudge = 0;
-  volume = 0.7;
+  /** 1 זו העוצמה הרגילה, ועד MAX_VOLUME */
+  volume = 1;
   on = false;
   /** בזמן האזנה למיקרופון הנקישות היו נשמעות כחלק מהשיר */
   muted = false;
@@ -44,7 +47,10 @@ export class VideoMetronome {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 0.1, sampleRate: ANALYSIS_RATE });
       this.gain = this.ctx.createGain();
-      this.gain.connect(this.ctx.destination);
+      // מעל העוצמה הרגילה הנקישה נדחסת ולא נחתכת. WaveShaper לא מוסיף השהיה, בניגוד ל-DynamicsCompressor
+      const limiter = this.ctx.createWaveShaper();
+      limiter.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * MAX_VOLUME));
+      this.gain.connect(limiter).connect(this.ctx.destination);
       const shape = makeClick(this.ctx.sampleRate);
       this.click = this.ctx.createBuffer(1, shape.length, this.ctx.sampleRate);
       this.click.getChannelData(0).set(shape);
@@ -108,7 +114,7 @@ export class VideoMetronome {
     if (!this.ctx || this.ctx.state !== 'running') { this.heard = []; return; }
     this.measure();
     this.pending = this.pending.filter((p) => p.at > this.ctx!.currentTime - 1);
-    this.gain!.gain.value = this.volume;
+    this.gain!.gain.value = this.volume / MAX_VOLUME;
     const grid = this.grid();
     if (!this.on || this.muted || !this.clock.locked || grid.empty || now < this.quietUntil) { this.cancel(); return; }
     const toAudio = this.offset();
